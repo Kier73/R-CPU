@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "r-cpu"
-version = "0.2.0"
-description = "Physical-signal substrate with evidence-gated Virtual Layer / E-CPU integration"
+version = "0.3.0"
+description = "Physical-signal substrate with PSA features and evidence-gated Virtual Layer / E-CPU integration"
 readme = "README.md"
 requires-python = ">=3.10"
 dependencies = []

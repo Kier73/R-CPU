@@ -101,3 +101,20 @@ The demo exercises constructive agreement, destructive cancellation and off-latt
 ## Next falsifiable construction
 
 Implement a real capture path for one declared physical medium. The first acceptance test should independently transmit a known QPSK sequence, capture raw samples, estimate carrier / phase / amplitude and a conservative phase-error bound, and refuse any observation whose uncertainty region crosses a decision boundary. The capture driver must report its physical interface and calibration provenance; a generated WAV file alone is not evidence of loopback reception.
+
+
+## PSA-0.1 cross-modal feature and state layer
+
+The `rcpu.psa` module adds a modality-neutral scalar feature contract alongside (not in place of) the complex-IQ observation path. It provides:
+
+- `ChannelDescriptor` for source identity, units, nominal rate, freshness and affine calibration provenance;
+- `TimedScalarSample` and `FeatureFrame` for monotonic timestamps, explicit missing samples, sample coverage and feature uncertainty bounds;
+- a reference scalar encoder for level, slope and mean-square energy;
+- bounded recurrent `StateBlock` updates with elapsed-time decay, sparse coupling and conservative uncertainty propagation;
+- deterministic floating-point operators and saturating signed Q16.16 reference arithmetic.
+
+The first encoder is intentionally small. It does not perform spectral analysis, microphone capture, sensor attestation, or authority decisions. A valid sample must carry an explicit finite uncertainty bound; unknown uncertainty is not silently treated as zero. Partial feature frames require explicit opt-in at the state transition. See [`docs/PSA_RCPU_SPEC.md`](docs/PSA_RCPU_SPEC.md) for the equations, data contract and acceptance criteria.
+
+Thermal-zone probe records include a `monotonic_ns` timestamp so repeated passive readings can be assembled into PSA windows. This is the host observation time, not the sensor's internal conversion timestamp or a calibration guarantee. Callers must establish an appropriate measurement-error bound before using those readings in PSA state updates.
+
+The existing `PhysicalObservation`, QPSK refusal gate, Signal8 bridge and receiver-owned Virtual Layer / E-CPU authority boundary are unchanged.

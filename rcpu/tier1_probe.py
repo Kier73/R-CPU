@@ -10,6 +10,7 @@ import json
 import math
 import platform
 import struct
+import time
 import wave
 from pathlib import Path
 from typing import Any
@@ -31,7 +32,13 @@ def probe_thermal_zones() -> list[dict[str, Any]]:
         try:
             raw_milli_c = int(temp_path.read_text(encoding="utf-8").strip())
             zone_type = type_path.read_text(encoding="utf-8").strip() if type_path.exists() else "unknown"
-            zones.append({"zone": zone_dir.name, "type": zone_type, "temp_c": round(raw_milli_c / 1000.0, 2)})
+            zones.append({
+                "zone": zone_dir.name,
+                "type": zone_type,
+                "temp_c": round(raw_milli_c / 1000.0, 2),
+                # Host read time, not the sensor's internal sampling instant.
+                "timestamp_ns": time.monotonic_ns(),
+            })
         except (OSError, ValueError):
             continue
     return zones

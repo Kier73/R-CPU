@@ -11,6 +11,12 @@ from .signal8 import (
     signal8_components, signal8_coordinate_to_qpsk_symbol,
 )
 from .sim_iq import ChannelImpairments, EmitterBurst, SimIQBus
+from .psa import (
+    ChannelDescriptor, FeatureFlag, FeatureFrame, SparseCoupling, StaleFrameError,
+    StateBlock, TimedScalarSample, diff, dot, encode_scalar_window, energy, leak,
+    mac, q16_16_add, q16_16_dot, q16_16_from_float, q16_16_mac,
+    q16_16_mul, q16_16_sub, q16_16_to_float, validate_frame_freshness,
+)
 
 __all__ = [
     "AddressDomain", "ChannelImpairments", "CommitReceipt", "DecisionStatus",
@@ -19,5 +25,10 @@ __all__ = [
     "RCPUCoordinator", "ReplayRejectedError", "RefusalReceipt",
     "RollbackRejectedError", "Signal8Components", "SimIQBus",
     "qpsk_symbol_to_signal8_coordinate", "signal8_components",
-    "signal8_coordinate_to_qpsk_symbol",
+    "signal8_coordinate_to_qpsk_symbol", "ChannelDescriptor", "FeatureFlag",
+    "FeatureFrame", "SparseCoupling", "StaleFrameError", "StateBlock",
+    "TimedScalarSample", "diff", "dot", "encode_scalar_window", "energy",
+    "leak", "mac", "q16_16_add", "q16_16_dot", "q16_16_from_float",
+    "q16_16_mac", "q16_16_mul", "q16_16_sub", "q16_16_to_float",
+    "validate_frame_freshness",
 ]
