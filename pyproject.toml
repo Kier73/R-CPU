@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "r-cpu"
-version = "0.3.0"
+version = "0.4.0"
 description = "Physical-signal substrate with PSA features and evidence-gated Virtual Layer / E-CPU integration"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -13,6 +13,8 @@ dependencies = []
 [project.scripts]
 rcpu-demo = "rcpu.demo:main"
 rcpu-probe = "rcpu.tier1_probe:run_probe"
+rcpu-thermal-capture = "rcpu.thermal:capture_main"
+rcpu-thermal-analyze = "rcpu.thermal:analyze_main"
 
 [tool.setuptools.packages.find]
 include = ["rcpu*"]

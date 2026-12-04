@@ -71,7 +71,7 @@ The cache is lost on restart and is not durable replay protection. The coordinat
 | Tier | Status | Scope |
 |---|---|---|
 | 0 | Implemented | Deterministic software IQ simulation and refusal-gated state demo |
-| 1 | Partial utilities | Linux thermal / RAPL reads and QPSK WAV generation; no microphone capture / decoder |
+| 1 | Partial utilities | Passive thermal/CPU capture, replay and RC baseline; thermal/RAPL probes and QPSK WAV generation; no microphone capture / decoder |
 | 2 | Proposed | Independently controlled physical emitters and receivers |
 | 3 | Proposed | Calibrated heterogeneous physical domains |
 | 4 | Proposed | Receiver-authorized E-CPU / Virtual Layer integration |
@@ -96,6 +96,8 @@ The demo exercises constructive agreement, destructive cancellation and off-latt
 - rcpu/signal8.py — Virtual Layer Signal8 representation bridge
 - rcpu/coordinator.py — in-memory evidence-gated state transition
 - rcpu/tier1_probe.py — host probes and acoustic WAV generator
+- rcpu/thermal.py — passive thermal capture, integrity-checked replay and RC baseline
+- docs/THERMAL_MEMORY_EXPERIMENT.md — capture protocol and evidence limits
 - tests/ — regression tests
 
 ## Next falsifiable construction
@@ -115,6 +117,29 @@ The `rcpu.psa` module adds a modality-neutral scalar feature contract alongside 
 
 The first encoder is intentionally small. It does not perform spectral analysis, microphone capture, sensor attestation, or authority decisions. A valid sample must carry an explicit finite uncertainty bound; unknown uncertainty is not silently treated as zero. Partial feature frames require explicit opt-in at the state transition. See [`docs/PSA_RCPU_SPEC.md`](docs/PSA_RCPU_SPEC.md) for the equations, data contract and acceptance criteria.
 
-Thermal-zone probe records include a `monotonic_ns` timestamp so repeated passive readings can be assembled into PSA windows. This is the host observation time, not the sensor's internal conversion timestamp or a calibration guarantee. Callers must establish an appropriate measurement-error bound before using those readings in PSA state updates.
+Thermal-zone probe records include a `timestamp_ns` monotonic host-read timestamp so repeated passive readings can be assembled into PSA windows. This is the host observation time, not the sensor's internal conversion timestamp or a calibration guarantee. Callers must establish an appropriate measurement-error bound before using those readings in PSA state updates.
 
 The existing `PhysicalObservation`, QPSK refusal gate, Signal8 bridge and receiver-owned Virtual Layer / E-CPU authority boundary are unchanged.
+
+
+## Passive thermal capture and replay
+
+See [`docs/THERMAL_MEMORY_EXPERIMENT.md`](docs/THERMAL_MEMORY_EXPERIMENT.md) for the experiment protocol, model equations and measurement limits.
+
+R-CPU 0.4.0 adds a passive thermal-memory experiment path:
+
+- `rcpu.thermal` captures host-reported thermal zones and interval-ending system-wide CPU busy fraction;
+- JSONL captures have a SHA-256 integrity chain and are atomically written, then verified during replay;
+- missing sensors and unavailable CPU counters remain explicit;
+- `encode_thermal_windows` creates PSA frames only when the caller supplies an explicit absolute temperature error bound;
+- a first-order thermal RC model is fitted on an early chronological segment and scored on a later held-out segment against a persistence baseline.
+
+Run a passive capture on a Linux host:
+
+    rcpu-thermal-capture thermal-session.jsonl --samples 180 --interval 1
+
+Replay and evaluate one thermal zone (the uncertainty bound must come from an actual sensor specification or defensible calibration):
+
+    rcpu-thermal-analyze thermal-session.jsonl --zone thermal_zone0 --uncertainty-c 0.5 --window-size 5
+
+This experiment does not generate workloads or change fan, clock, power or firmware controls. CPU busy fraction is aggregate host utilization, not process-specific attribution. A hash chain detects accidental modification or truncation; it does not authenticate the machine or protect against an editor who recomputes the chain. A fitted RC model is exploratory evidence only. The model is not evidence of a general-purpose physical computer.
