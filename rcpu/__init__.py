@@ -1,0 +1,23 @@
+"""R-CPU: a physical-signal substrate with evidence-gated state transitions."""
+
+from .address_space import AddressDomain, LocalhostAddressSpace, PhysicalObservation
+from .coordinator import (
+    CommitReceipt, LineageRecord, RCPUCoordinator, RefusalReceipt,
+    ReplayRejectedError, RollbackRejectedError,
+)
+from .qam_gate import DecisionStatus, GateDecision, QAMRefusalGate, QPSK_SYMBOLS
+from .signal8 import (
+    QPSK_TO_SIGNAL8, Signal8Components, qpsk_symbol_to_signal8_coordinate,
+    signal8_components, signal8_coordinate_to_qpsk_symbol,
+)
+from .sim_iq import ChannelImpairments, EmitterBurst, SimIQBus
+
+__all__ = [
+    "AddressDomain", "ChannelImpairments", "CommitReceipt", "DecisionStatus",
+    "EmitterBurst", "GateDecision", "LineageRecord", "LocalhostAddressSpace",
+    "PhysicalObservation", "QAMRefusalGate", "QPSK_SYMBOLS", "QPSK_TO_SIGNAL8",
+    "RCPUCoordinator", "ReplayRejectedError", "RefusalReceipt",
+    "RollbackRejectedError", "Signal8Components", "SimIQBus",
+    "qpsk_symbol_to_signal8_coordinate", "signal8_components",
+    "signal8_coordinate_to_qpsk_symbol",
+]

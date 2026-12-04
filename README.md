@@ -1,0 +1,103 @@
+# R-CPU
+
+**Real-Substrate Localhost Virtual Machine** — a physical-signal substrate whose observations can be interpreted by the Virtual Layer and admitted by E-CPU authority.
+
+R-CPU explores a different computational boundary from a conventional instruction processor:
+
+> A physical medium supplies observations; a separate semantic and authority path decides whether those observations may change accepted computational state.
+
+The repository now contains a Tier 0 complex-baseband simulator, an evidence-refusal gate, an in-memory lineage coordinator, a thin Signal8 representation bridge, Tier 1 host-probe / acoustic-wave-generation utilities, and regression tests.
+
+## Architecture
+
+1. **Physical substrate:** emitters and a measured medium produce complex IQ observations.
+2. **Signal interpretation:** the observation is checked against an explicit signal constellation and refusal policy.
+3. **Semantic execution:** an admitted symbol can be presented to a Virtual Layer / E-CPU computation as an input.
+4. **Receiver authority:** accepted state changes, durable effects, signatures, quorum certificates and recovery belong to the existing receiver-owned authority systems.
+
+R-CPU intentionally does not implement a second ISA, durable consensus engine, or replacement Hypervisor.
+
+## Implemented signal law
+
+For symbol tick t, the Tier 0 simulator computes
+
+    y[t] = sum_i (g_i exp(j phi_i) x[i,t] + r_i exp(j psi_i) y[t-1]) + n[t]
+
+where g and phi are direct-path gain and phase, r and psi describe an optional one-tick echo, and n is complex Gaussian noise. The simulator advances ticks once and contiguously after its initial tick; staged bursts cannot be skipped, and a returned tick cannot be changed or re-observed.
+
+The observation envelope also carries an optional non-negative IQ uncertainty radius epsilon. This is a calibrated Euclidean error bound supplied by a real driver; the Tier 0 simulator defaults to zero measurement uncertainty because its noisy sample is the exact output of the software model.
+
+The unit-energy QPSK symbols are
+
+    Q0 = (1 + j) / sqrt(2)
+    Q1 = (-1 + j) / sqrt(2)
+    Q2 = (-1 - j) / sqrt(2)
+    Q3 = (1 - j) / sqrt(2)
+
+For configured exact quorum q, ideal constructive targets are q Qk. The gate requires exactly q distinct source labels, rejects the destructive null zone, and authorizes only samples strictly inside one non-overlapping target disk:
+
+    |y[t] - q Qk| + epsilon < acceptance_radius
+
+Fewer than q distinct source labels yield INSUFFICIENT_QUORUM; more than q, destructive interference, and off-lattice samples yield CONFLICT. Source labels are claims inside the observation envelope, not authenticated identities. A real receiver must bind physical sources to independently trusted identities before treating them as a security quorum.
+
+## Signal8 correspondence
+
+R-CPU's four QPSK phase positions are the odd eighth-turn coordinates in the Virtual Layer's Signal8 algebra:
+
+| R-CPU symbol | Signal8 coordinate | Phase |
+|---|---:|---:|
+| Q0 | 1 | 45 degrees |
+| Q1 | 3 | 135 degrees |
+| Q2 | 5 | 225 degrees |
+| Q3 | 7 | 315 degrees |
+
+The rcpu.signal8 module contains only this mapping and an observation adapter. It does not duplicate Signal8 arithmetic or observer reframing. The signal8_components function preserves measured phase without snapping it to a constellation symbol and keeps amplitude / observation provenance separately. A calibrated phase_error_bound must be supplied by the caller. The components can construct the Virtual Layer's existing SignalPhasorValue when its class is supplied:
+
+    components.to_virtual_layer_value(SignalPhasorValue)
+
+The Signal8 backend remains the source of truth for observer reframing, phasor arithmetic and three-valued branch semantics. The adapter derives a conservative phase-error bound asin(epsilon / |y|) when the uncertainty disk excludes the origin; an explicitly supplied calibration bound must be at least this large. A disk that reaches the origin has no useful bounded phase and yields a pi-radian bound.
+
+## State transition and limits
+
+RCPUCoordinator provides a process-local example of evidence-gated state mutation. It uses a lock, optional predecessor / generation checks, and an in-memory observation-digest replay cache. A refused observation leaves registers, generation and high-water digest unchanged. The QAM gate admits only when the complete closed uncertainty ball is strictly contained in one acceptance disk; uncertainty intersecting the destructive null zone or a target boundary is refused.
+
+The cache is lost on restart and is not durable replay protection. The coordinator does not authenticate source labels or persist effects. Production integration must use the existing Virtual Layer receiver-owned authority, write-ahead effect ledger, compare-and-swap state and quorum / continuity contracts. Signal agreement and authority quorum are different concepts:
+
+- **Signal quorum:** a configured number of distinct source labels contributed to one measured composite.
+- **Authority quorum:** trusted, independently admitted authorities certify a state transition under a persistent lineage.
+
+## Tiers and evidence
+
+| Tier | Status | Scope |
+|---|---|---|
+| 0 | Implemented | Deterministic software IQ simulation and refusal-gated state demo |
+| 1 | Partial utilities | Linux thermal / RAPL reads and QPSK WAV generation; no microphone capture / decoder |
+| 2 | Proposed | Independently controlled physical emitters and receivers |
+| 3 | Proposed | Calibrated heterogeneous physical domains |
+| 4 | Proposed | Receiver-authorized E-CPU / Virtual Layer integration |
+
+No physical acoustic or RF computation, hardware attestation, distributed consensus, or performance advantage is claimed by the current Tier 0 implementation.
+
+## Install and run
+
+Python 3.10 or newer; no runtime dependencies.
+
+    python -m pip install -e .
+    python -m rcpu.demo
+    python -m unittest discover -s tests -v
+
+The demo exercises constructive agreement, destructive cancellation and off-lattice refusal.
+
+## Repository layout
+
+- rcpu/address_space.py — domain registry and observation envelope
+- rcpu/sim_iq.py — deterministic IQ channel simulator
+- rcpu/qam_gate.py — exact-count quorum and refusal gate
+- rcpu/signal8.py — Virtual Layer Signal8 representation bridge
+- rcpu/coordinator.py — in-memory evidence-gated state transition
+- rcpu/tier1_probe.py — host probes and acoustic WAV generator
+- tests/ — regression tests
+
+## Next falsifiable construction
+
+Implement a real capture path for one declared physical medium. The first acceptance test should independently transmit a known QPSK sequence, capture raw samples, estimate carrier / phase / amplitude and a conservative phase-error bound, and refuse any observation whose uncertainty region crosses a decision boundary. The capture driver must report its physical interface and calibration provenance; a generated WAV file alone is not evidence of loopback reception.
