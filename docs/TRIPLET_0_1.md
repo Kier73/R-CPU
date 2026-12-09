@@ -125,9 +125,60 @@ TwoIInstruction and TwoIInterpreter provide the corresponding exact finite-group
 
 The trace retains both initial and final unwrapped phase. Passing the matching clock to reverse() restores the complete register-and-phase configuration. If the caller omits the clock, reverse() restores the registers only; the trace still retains the phase needed for later restoration.
 
-The interpreters are deterministic software references. They do not yet include branching bytecode, an allocator, an unbounded memory subsystem, or a scheduler for multiple physical channels.
+The interpreters are deterministic software references. TripletProgram adds a small straight-line JSON operator language with one guarded branch selector; loops, jumps, an allocator, unbounded memory and a scheduler for multiple physical channels remain future work.
 
-## 8. Drift contract and return residual
+## 8. Declarative Triplet language
+
+TripletProgram is a versioned, deterministic JSON format for the continuous S3 interpreter. It compiles a closed set of built-in operators into the reference Feistel machine. Program files contain data, never Python callbacks or executable source.
+
+The current built-in F operators are:
+
+| Opcode | Operation |
+|---|---|
+| IDENTITY | Return the input quaternion unchanged |
+| COLLAPSE | Return the identity quaternion, deliberately discarding the local input |
+| CONSTANT | Return a declared unit quaternion |
+| CONJUGATE | Return the quaternion conjugate |
+| LEFT_MULTIPLY | Multiply a declared constant on the left |
+| RIGHT_MULTIPLY | Multiply a declared constant on the right |
+| PHASE_LEFT | Left-multiply a rotation about a declared axis, with angle gain times unwrapped phase |
+| PHASE_RIGHT | Right-multiply the phase-addressed rotation |
+| SCALAR_PHASE | Right-multiply a rotation whose angle is gain times the input quaternion's scalar coordinate |
+| HEMISPHERE_SELECT | Select one of two constants according to the sign of the input scalar coordinate |
+
+HEMISPHERE_SELECT is deliberately discontinuous at w=0. Its branch_guard_abs_w defaults to the scalar-coordinate uncertainty implied by the instruction's max_input_error_rad, using sin(error/2). A caller may declare a larger guard, but not a smaller one. If the input falls inside that guard, execution returns DEFER without committing that round or advancing its phase clock. The guard is expressed in quaternion scalar-coordinate units, not radians.
+
+A minimal program looks like:
+
+~~~json
+{
+  "version": "triplet-0.1",
+  "instructions": [
+    {
+      "address": 0,
+      "opcode": "COLLAPSE",
+      "phase_advance_rad": 0.25,
+      "label": "lossy-but-reversible-round"
+    },
+    {
+      "address": 1,
+      "opcode": "PHASE_RIGHT",
+      "axis": [0, 0, 1],
+      "gain_rad": 0.04,
+      "phase_advance_rad": 0.5,
+      "label": "phase-addressed-rotation"
+    }
+  ]
+}
+~~~
+
+The parser rejects unknown program and instruction fields, unknown opcodes, duplicate JSON keys, malformed quaternions, non-unit constants, unsupported versions, duplicate addresses, programs larger than 1 MB and programs with more than 4096 instructions. Serialization is canonical JSON; digest() returns SHA-256 over that canonical representation.
+
+TripletProgram.execute() attaches the program digest to its ExecutionTrace. TripletProgram.reverse() checks that digest before uncomputing, preventing a trace from being accidentally replayed against a different program. The trace also retains phase snapshots so uncomputation restores the complete register-and-phase configuration.
+
+This is a small straight-line operator language, not yet a complete programming language: no loops, jump instructions, unbounded allocator, external I/O opcodes or automatic memory management are implemented. The HEMISPHERE_SELECT operation is the only conditional selector in version 0.1. Branch boundaries are explicit execution-defer points rather than hidden threshold behavior.
+
+## 9. Drift contract and return residual
 
 Each continuous instruction has a DriftContract in radians:
 
@@ -167,7 +218,7 @@ assess_pair_return() retains both register residuals and combines their angles w
 
 A reversible map may still be ill-conditioned. Reversibility guarantees exact algebraic reconstruction in the ideal model; it does not guarantee robustness to perturbations.
 
-## 9. Logical return versus physical return
+## 10. Logical return versus physical return
 
 The software inverse recomputes the same deterministic map and applies the group inverse. Physical wavefield refocusing is a different experiment.
 
@@ -181,15 +232,17 @@ Reciprocity is not synonymous with exact time reversal. A real return path must 
 
 A measured physical residual is retained, not assumed to cancel. If an instruction depends on a fluctuating medium realization, that realization must be recorded as state or included in the disturbance bound before deterministic uncomputation can be claimed.
 
-## 10. Software API
+## 11. Software API
 
 - TwoIElement, two_i_group(), two_i_multiplication_table(): exact finite backend.
 - TwoIInstruction, TwoIInterpreter: phase-addressed exact finite execution.
 - Quaternion: continuous S3/SO(3) arithmetic and two-complex-channel mapping.
 - feistel_round(), feistel_inverse(): generic group-level reversible round.
 - PhaseClock, PhaseSnapshot: retained temporal addressing.
-- TripletInstruction, TripletInterpreter: phase-addressed execution and reverse trace.
+- TripletInstruction, TripletInterpreter: callable reference execution and reverse trace.
+- QuaternionOpcode, ProgramInstruction, TripletProgram: closed-opcode JSON language, canonical serialization and trace-bound replay.
 - DriftContract, assess_return(), assess_pair_return(): error budgets and single-/two-register residual outcomes.
+- BranchAmbiguityError: defer a discrete branch when the declared guard region is reached.
 - derive_innovation(), derive_innovation_from_feature_frame(): grounded prediction versus measured vibration, including the PSA bridge.
 - estimate_local_amplification(), estimate_feistel_round_amplification(): finite-difference F-only and complete-round sensitivity.
 
@@ -199,7 +252,7 @@ Run the regression suite:
 python -m unittest discover -s tests -v
 ~~~
 
-## 11. Next falsifiable physical experiment
+## 12. Next falsifiable physical experiment
 
 The first physical experiment should not claim computation. It should establish whether an observed two-channel signal can be represented repeatably as a bounded quaternion trajectory.
 
