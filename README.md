@@ -89,7 +89,21 @@ The new `rcpu.triplet` module develops the machine as a software reference:
 - Feistel reversible rounds that admit arbitrary, including non-injective, deterministic transforms;
 - phase snapshots retained by both continuous and finite interpreters so reverse execution restores registers and the original phase clock;
 - ground/innovation extraction from an IMU-style geodesic prediction, including an uncertainty- and provenance-preserving adapter from PSA feature frames;
-- instruction-level drift contracts, full Feistel product-space sensitivity estimates, and two-register directional return residuals.
+- instruction-level drift contracts, full Feistel product-space sensitivity estimates, and two-register directional return residuals;
+- a versioned `TripletProgram` JSON operator language with canonical serialization, SHA-256 program identity, closed built-in opcodes and no dynamic code evaluation;
+- guarded hemisphere selection that defers ambiguous branch inputs without committing a partial round.
+
+A minimal program can be serialized, reloaded and replayed:
+
+~~~json
+{
+  "version": "triplet-0.1",
+  "instructions": [
+    {"address": 0, "opcode": "COLLAPSE", "phase_advance_rad": 0.25},
+    {"address": 1, "opcode": "PHASE_RIGHT", "axis": [0, 0, 1], "gain_rad": 0.04}
+  ]
+}
+~~~
 
 The software inverse and a physical wavefield return are separate mechanisms. A passing software round-trip does not demonstrate physical time reversal or computation in a vibrating medium. The implementation and physical experiment contract are documented in [`docs/TRIPLET_0_1.md`](docs/TRIPLET_0_1.md).
 
