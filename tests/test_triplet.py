@@ -10,6 +10,7 @@ from rcpu.triplet import (
     DriftContract,
     PhaseClock,
     Quaternion,
+    QuaternionMetric,
     ReturnStatus,
     TripletInstruction,
     TripletInterpreter,
@@ -291,6 +292,26 @@ class DeclarativeProgramTests(unittest.TestCase):
                 contract=contract,
             )
 
+    def test_s3_hemisphere_guard_uses_s3_uncertainty_geometry(self) -> None:
+        contract = DriftContract(
+            max_input_error_rad=0.2,
+            max_return_error_rad=0.02,
+            max_amplification=1.0,
+            disturbance_bound_rad=0.0,
+            identity_tolerance_rad=1e-6,
+            rebase_threshold_rad=0.15,
+            metric=QuaternionMetric.S3,
+        )
+        instruction = ProgramInstruction(
+            0, QuaternionOpcode.HEMISPHERE_SELECT,
+            constant=(1.0, 0.0, 0.0, 0.0),
+            alternate=(0.0, 1.0, 0.0, 0.0),
+            contract=contract,
+        )
+        self.assertAlmostEqual(
+            instruction.branch_guard_abs_w, 2.0 * math.sin(0.2 / 2.0), places=12
+        )
+
     def test_hemisphere_selection_rejects_unbounded_input_uncertainty(self) -> None:
         contract = DriftContract(
             max_input_error_rad=2.1,
@@ -349,6 +370,24 @@ class ContinuousQuaternionTests(unittest.TestCase):
         minus_q = Quaternion(-q.w, -q.x, -q.y, -q.z)
         self.assertAlmostEqual(q.angular_distance(minus_q), 0.0, places=12)
         self.assertAlmostEqual(q.s3_distance(minus_q), math.pi, places=12)
+
+    def test_imu_innovation_is_invariant_to_quaternion_lift_sign(self) -> None:
+        previous = Quaternion.identity()
+        rate = (0.0, 0.0, 0.4)
+        increment = Quaternion.from_rotation_vector((0.0, 0.0, 0.02))
+        observed = increment
+        positive = derive_innovation(
+            previous, rate, 0.05, observed, uncertainty_bound_rad=0.0
+        )
+        negative = derive_innovation(
+            previous, rate, 0.05,
+            Quaternion(-observed.w, -observed.x, -observed.y, -observed.z),
+            uncertainty_bound_rad=0.0,
+        )
+        self.assertEqual(positive.innovation, negative.innovation)
+        self.assertAlmostEqual(
+            positive.innovation.angular_distance(negative.innovation), 0.0, places=12
+        )
 
     def test_s3_exponential_and_logarithm_round_trip(self) -> None:
         tangent = (0.12, -0.31, 0.07)
@@ -612,6 +651,26 @@ class DriftContractTests(unittest.TestCase):
         far = Quaternion.from_rotation_vector((0.0, 0.0, 0.3))
         diverged = assess_return(expected, far, self.contract)
         self.assertEqual(diverged.status, ReturnStatus.DIVERGE)
+
+    def test_return_contract_selects_so3_or_s3_antipodal_semantics(self) -> None:
+        identity = Quaternion.identity()
+        antipode = Quaternion(-1.0, 0.0, 0.0, 0.0)
+        so3 = DriftContract()
+        s3 = DriftContract(metric=QuaternionMetric.S3)
+        self.assertEqual(
+            assess_return(identity, antipode, so3).status, ReturnStatus.IDENTITY
+        )
+        spinor_result = assess_return(identity, antipode, s3)
+        self.assertEqual(spinor_result.status, ReturnStatus.DIVERGE)
+        self.assertAlmostEqual(spinor_result.residual_angle_rad, math.pi, places=12)
+
+    def test_pair_return_s3_metric_preserves_antipodal_register_difference(self) -> None:
+        expected = (Quaternion.identity(), Quaternion.identity())
+        received = (Quaternion(-1.0, 0.0, 0.0, 0.0), Quaternion.identity())
+        contract = DriftContract(metric=QuaternionMetric.S3)
+        result = assess_pair_return(expected, received, contract)
+        self.assertEqual(result.status, ReturnStatus.DIVERGE)
+        self.assertAlmostEqual(result.residual_norm_rad, math.pi, places=12)
 
     def test_pair_return_assessment_uses_product_manifold_residual(self) -> None:
         expected = (Quaternion.identity(), Quaternion.identity())
