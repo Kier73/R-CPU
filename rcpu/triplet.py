@@ -430,10 +430,11 @@ class DriftContract:
             raise ValueError("identity tolerance cannot exceed max return error")
         if self.max_return_error_rad > self.rebase_threshold_rad:
             raise ValueError("rebase threshold cannot be below max return error")
+        if self.max_input_error_rad >= math.pi:
+            raise ValueError("max_input_error_rad must be less than pi radians")
         for name in (
-            "max_input_error_rad", "max_return_error_rad",
-            "identity_tolerance_rad", "rebase_threshold_rad",
-            "disturbance_bound_rad",
+            "max_return_error_rad", "identity_tolerance_rad",
+            "rebase_threshold_rad", "disturbance_bound_rad",
         ):
             if getattr(self, name) > math.pi:
                 raise ValueError(f"{name} cannot exceed pi radians")
