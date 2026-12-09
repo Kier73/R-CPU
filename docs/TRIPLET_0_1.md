@@ -95,7 +95,9 @@ For a rotation vector theta in R3, the exponential is:
 Exp_q(theta) = (cos(|theta|/2), sin(|theta|/2) * theta/|theta|)
 ~~~
 
-The logarithm returns the shortest SO(3) rotation vector. At the 180-degree boundary the axis sign is canonicalized deterministically; applications requiring signed spinor phase must retain that information separately instead of quotienting by q ~ -q.
+The logarithm returns the shortest SO(3) rotation vector. At the 180-degree boundary the axis sign is canonicalized deterministically. angular_distance() intentionally identifies q and -q because they encode the same physical orientation.
+
+The separate s3_distance() and s3_log_vector() preserve the spinor distinction: antipodal quaternions are pi apart on S3 even though their SO(3) orientation distance is zero. from_s3_tangent() is the corresponding S3 exponential map; from_rotation_vector() remains the SO(3)-angle convention with a half-angle quaternion exponential. Use the SO(3) metric for physical attitude residuals and the S3 metric when the sign/phase of a quaternion register is computationally meaningful.
 
 ## 5. Vibration as ground plus innovation
 
@@ -169,7 +171,7 @@ The current built-in F operators are:
 | SCALAR_PHASE | Right-multiply a rotation whose angle is gain times the input quaternion's scalar coordinate |
 | HEMISPHERE_SELECT | Select one of two constants according to the sign of the input scalar coordinate |
 
-HEMISPHERE_SELECT is deliberately discontinuous at w=0. Its branch_guard_abs_w defaults to the scalar-coordinate uncertainty implied by the instruction's max_input_error_rad, using sin(error/2). A caller may declare a larger guard, but not a smaller one. If the input falls inside that guard, execution returns DEFER without committing that round or advancing its phase clock. The guard is expressed in quaternion scalar-coordinate units, not radians.
+HEMISPHERE_SELECT is deliberately discontinuous at w=0. Its branch_guard_abs_w defaults to the scalar-coordinate uncertainty implied by the instruction's max_input_error_rad, using the conservative exact scalar-coordinate bound 2*sin(error/4). A caller may declare a larger guard, but not a smaller one. If the input falls inside that guard, execution returns DEFER without committing that round or advancing its phase clock. The guard is expressed in quaternion scalar-coordinate units, not radians.
 
 A minimal program looks like:
 
@@ -260,7 +262,7 @@ A measured physical residual is retained, not assumed to cancel. If an instructi
 - TwoIElement, two_i_group(), two_i_multiplication_table(): exact finite backend.
 - TwoIInstruction, TwoIInterpreter: phase-addressed exact finite execution.
 - TwoIBranchProgram: serialized Boolean branching instructions, exact ordered 2I group products and lossy-Feistel embedding.
-- Quaternion: continuous S3/SO(3) arithmetic and two-complex-channel mapping.
+- Quaternion: continuous S3/SO(3) arithmetic, distinct spinor/orientation metrics, and two-complex-channel mapping.
 - feistel_round(), feistel_inverse(): generic group-level reversible round.
 - PhaseClock, PhaseSnapshot: retained temporal addressing.
 - TripletInstruction, TripletInterpreter: callable reference execution and reverse trace.
