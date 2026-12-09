@@ -20,6 +20,8 @@ from rcpu.triplet import (
     TwoIElement,
     TwoIInstruction,
     TwoIInterpreter,
+    TwoIBranchInstruction,
+    TwoIBranchProgram,
     assess_return,
     assess_pair_return,
     derive_innovation,
@@ -96,6 +98,77 @@ class BinaryIcosahedralTests(unittest.TestCase):
         recovered = interpreter.reverse(trace, clock=clock)
         self.assertEqual(recovered, initial)
         self.assertAlmostEqual(clock.unwrapped_phase_rad, 6.0, places=12)
+
+
+class TwoIBranchProgramTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.group = two_i_group()
+        self.program = TwoIBranchProgram((
+            TwoIBranchInstruction(0, 0, 2, 7, "read-a"),
+            TwoIBranchInstruction(1, 1, 31, 12, "read-b"),
+            TwoIBranchInstruction(2, 2, 10, 44, "read-c"),
+        ))
+        self.bits = (True, False, True)
+
+    def test_ordered_noncommutative_group_word_is_exact(self) -> None:
+        evaluation = self.program.evaluate(self.bits)
+        expected = (
+            self.group[7]
+            .multiply(self.group[31])
+            .multiply(self.group[44])
+        )
+        reverse_order = (
+            self.group[44]
+            .multiply(self.group[31])
+            .multiply(self.group[7])
+        )
+        self.assertEqual(evaluation.group_word, expected)
+        self.assertNotEqual(evaluation.group_word, reverse_order)
+        self.assertEqual(
+            evaluation.selected_elements,
+            (self.group[7], self.group[31], self.group[44]),
+        )
+
+    def test_group_word_drives_a_lossy_feistel_round_that_uncomputes_exactly(self) -> None:
+        initial = (self.group[19], self.group[81])
+        trace = self.program.execute_pair(initial, self.bits)
+        expected_after = (
+            initial[1],
+            initial[0].multiply(self.program.evaluate(self.bits).group_word),
+        )
+        self.assertEqual(trace.final_state, expected_after)
+        self.assertEqual(
+            self.program.reverse_pair(trace),
+            initial,
+        )
+        self.assertEqual(trace.evaluation.input_bits, self.bits)
+
+    def test_branch_program_json_round_trip_and_digest(self) -> None:
+        encoded = self.program.to_json()
+        decoded = TwoIBranchProgram.from_json(encoded)
+        self.assertEqual(decoded.to_json(), encoded)
+        self.assertEqual(decoded.digest(), self.program.digest())
+        self.assertEqual(decoded.evaluate(self.bits), self.program.evaluate(self.bits))
+
+    def test_branch_program_requires_valid_input_bits_and_indices(self) -> None:
+        with self.assertRaises(ValueError):
+            self.program.evaluate((True, False))
+        with self.assertRaises(ValueError):
+            self.program.evaluate((True, 2, False))
+        with self.assertRaises(ValueError):
+            TwoIBranchInstruction(0, 0, 120, 1)
+
+    def test_branch_trace_rejects_a_different_program(self) -> None:
+        trace = self.program.execute_pair(
+            (self.group[3], self.group[50]), self.bits
+        )
+        changed = TwoIBranchProgram((
+            TwoIBranchInstruction(0, 0, 2, 8, "read-a"),
+            TwoIBranchInstruction(1, 1, 31, 12, "read-b"),
+            TwoIBranchInstruction(2, 2, 10, 44, "read-c"),
+        ))
+        with self.assertRaises(ValueError):
+            changed.reverse_pair(trace)
 
 
 class DeclarativeProgramTests(unittest.TestCase):
