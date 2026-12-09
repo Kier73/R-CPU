@@ -13,6 +13,9 @@ from rcpu.triplet import (
     ReturnStatus,
     TripletInstruction,
     TripletInterpreter,
+    TripletProgram,
+    ProgramInstruction,
+    QuaternionOpcode,
     TwoIElement,
     TwoIInstruction,
     TwoIInterpreter,
@@ -93,6 +96,106 @@ class BinaryIcosahedralTests(unittest.TestCase):
         self.assertEqual(recovered, initial)
         self.assertAlmostEqual(clock.unwrapped_phase_rad, 6.0, places=12)
 
+
+class DeclarativeProgramTests(unittest.TestCase):
+    def test_program_json_round_trip_has_canonical_digest(self) -> None:
+        program = TripletProgram((
+            ProgramInstruction(
+                0, QuaternionOpcode.COLLAPSE, phase_advance_rad=0.25,
+                label="discard-working-value",
+            ),
+            ProgramInstruction(
+                1, QuaternionOpcode.PHASE_RIGHT, axis=(0.0, 0.0, 2.0),
+                gain_rad=0.05, phase_advance_rad=0.5, label="phase-turn",
+            ),
+            ProgramInstruction(
+                2, QuaternionOpcode.RIGHT_MULTIPLY,
+                constant=(1.0, 0.0, 0.0, 0.0), label="identity-product",
+            ),
+        ))
+        encoded = program.to_json()
+        decoded = TripletProgram.from_json(encoded)
+        self.assertEqual(decoded.to_json(), encoded)
+        self.assertEqual(decoded.digest(), program.digest())
+        self.assertEqual(decoded.version, "triplet-0.1")
+
+    def test_serialized_program_executes_and_uncomputes_pair_and_phase(self) -> None:
+        program = TripletProgram((
+            ProgramInstruction(
+                0, QuaternionOpcode.COLLAPSE,
+                phase_advance_rad=0.4, label="lossy-collapse",
+            ),
+            ProgramInstruction(
+                1, QuaternionOpcode.PHASE_RIGHT,
+                axis=(0.0, 0.0, 1.0), gain_rad=0.04,
+                phase_advance_rad=0.7, label="phase-addressed-turn",
+            ),
+            ProgramInstruction(
+                2, QuaternionOpcode.SCALAR_PHASE,
+                axis=(1.0, 0.0, 0.0), gain_rad=0.2,
+                label="state-dependent-turn",
+            ),
+        ))
+        replayed_program = TripletProgram.from_json(program.to_json())
+        initial = (
+            Quaternion.from_rotation_vector((0.1, -0.2, 0.3)),
+            Quaternion.from_rotation_vector((-0.2, 0.05, 0.17)),
+        )
+        clock = PhaseClock(6.0)
+        trace = replayed_program.execute(
+            initial, clock, initial_error_bound_rad=0.001
+        )
+        self.assertEqual(trace.status, ReturnStatus.ACCEPT)
+        self.assertEqual(trace.program_digest, replayed_program.digest())
+        self.assertEqual(len(trace.steps), 3)
+        recovered = replayed_program.reverse(trace, clock=clock)
+        self.assertLess(recovered[0].angular_distance(initial[0]), 1e-11)
+        self.assertLess(recovered[1].angular_distance(initial[1]), 1e-11)
+        self.assertAlmostEqual(clock.unwrapped_phase_rad, 6.0, places=12)
+
+    def test_program_reverse_rejects_a_different_program_digest(self) -> None:
+        program = TripletProgram((
+            ProgramInstruction(0, QuaternionOpcode.IDENTITY, label="same-op"),
+        ))
+        changed = TripletProgram((
+            ProgramInstruction(0, QuaternionOpcode.IDENTITY, label="different-label"),
+        ))
+        state = (Quaternion.identity(), Quaternion.identity())
+        trace = program.execute(state, PhaseClock(0.0))
+        with self.assertRaises(ValueError):
+            changed.reverse(trace)
+
+    def test_hemisphere_select_is_explicitly_branching(self) -> None:
+        positive = Quaternion.identity()
+        negative = Quaternion(0.0, 1.0, 0.0, 0.0)
+        instruction = ProgramInstruction(
+            4, QuaternionOpcode.HEMISPHERE_SELECT,
+            constant=(1.0, 0.0, 0.0, 0.0),
+            alternate=(0.0, 1.0, 0.0, 0.0),
+        )
+        phase = PhaseClock(0.0).snapshot(4)
+        self.assertEqual(instruction.apply(positive, phase), positive)
+        self.assertEqual(instruction.apply(negative, phase), negative)
+
+    def test_parser_rejects_unknown_opcodes_fields_duplicate_keys_and_invalid_units(self) -> None:
+        with self.assertRaises(ValueError):
+            TripletProgram.from_json(
+                '{"version":"triplet-0.1","instructions":[{"address":0,"opcode":"EXEC_PYTHON"}]}'
+            )
+        with self.assertRaises(ValueError):
+            TripletProgram.from_json(
+                '{"version":"triplet-0.1","unknown":1,"instructions":[]}'
+            )
+        with self.assertRaises(ValueError):
+            TripletProgram.from_json(
+                '{"version":"triplet-0.1","version":"triplet-0.1","instructions":[]}'
+            )
+        with self.assertRaises(ValueError):
+            TripletProgram((
+                ProgramInstruction(
+                    0, QuaternionOpcode.CONSTANT, constant=(2.0, 0.0, 0.0, 0.0)
+                ),
+            ))
 
 class ContinuousQuaternionTests(unittest.TestCase):
     def test_quaternion_feistel_round_trip_with_lossy_transform(self) -> None:
