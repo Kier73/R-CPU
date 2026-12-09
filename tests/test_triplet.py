@@ -267,7 +267,7 @@ class DeclarativeProgramTests(unittest.TestCase):
             alternate=(0.0, 1.0, 0.0, 0.0),
         )
         self.assertAlmostEqual(
-            instruction.branch_guard_abs_w, math.sin(0.05 / 2.0), places=12
+            instruction.branch_guard_abs_w, 2.0 * math.sin(0.05 / 4.0), places=12
         )
         phase = PhaseClock(0.0).snapshot(4)
         self.assertEqual(instruction.apply(positive, phase), positive)
@@ -288,6 +288,23 @@ class DeclarativeProgramTests(unittest.TestCase):
                 constant=(1.0, 0.0, 0.0, 0.0),
                 alternate=(0.0, 1.0, 0.0, 0.0),
                 branch_guard_abs_w=0.01,
+                contract=contract,
+            )
+
+    def test_hemisphere_selection_rejects_unbounded_input_uncertainty(self) -> None:
+        contract = DriftContract(
+            max_input_error_rad=2.1,
+            max_return_error_rad=0.02,
+            max_amplification=1.0,
+            disturbance_bound_rad=0.0,
+            identity_tolerance_rad=1e-6,
+            rebase_threshold_rad=0.15,
+        )
+        with self.assertRaises(ValueError):
+            ProgramInstruction(
+                0, QuaternionOpcode.HEMISPHERE_SELECT,
+                constant=(1.0, 0.0, 0.0, 0.0),
+                alternate=(0.0, 1.0, 0.0, 0.0),
                 contract=contract,
             )
 
@@ -325,6 +342,19 @@ class ContinuousQuaternionTests(unittest.TestCase):
         vector = (0.12, -0.31, 0.07)
         recovered = Quaternion.from_rotation_vector(vector).rotation_vector()
         for actual, expected in zip(recovered, vector):
+            self.assertAlmostEqual(actual, expected, places=12)
+
+    def test_s3_distance_preserves_spinor_sign_while_so3_distance_does_not(self) -> None:
+        q = Quaternion.from_rotation_vector((0.4, -0.2, 0.1))
+        minus_q = Quaternion(-q.w, -q.x, -q.y, -q.z)
+        self.assertAlmostEqual(q.angular_distance(minus_q), 0.0, places=12)
+        self.assertAlmostEqual(q.s3_distance(minus_q), math.pi, places=12)
+
+    def test_s3_exponential_and_logarithm_round_trip(self) -> None:
+        tangent = (0.12, -0.31, 0.07)
+        quaternion = Quaternion.from_s3_tangent(tangent)
+        recovered = quaternion.s3_log_vector()
+        for actual, expected in zip(recovered, tangent):
             self.assertAlmostEqual(actual, expected, places=12)
 
     def test_q_and_minus_q_are_same_so3_orientation(self) -> None:
