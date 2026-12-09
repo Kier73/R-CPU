@@ -329,13 +329,18 @@ class Quaternion:
     def __mul__(self, other: "Quaternion") -> "Quaternion":
         return self.multiply(other)
 
-    def rotation_vector(self) -> tuple[float, float, float]:
-        """Shortest SO(3) rotation vector; q and -q intentionally coincide."""
+    def canonical_so3(self) -> "Quaternion":
+        """Choose a deterministic lift of an SO(3) orientation to S3."""
         q = self.normalized()
         components = (q.x, q.y, q.z)
         first_nonzero = next((v for v in components if abs(v) > 1e-15), 0.0)
         if q.w < 0.0 or (abs(q.w) <= 1e-15 and first_nonzero < 0.0):
             q = Quaternion(-q.w, -q.x, -q.y, -q.z)
+        return q
+
+    def rotation_vector(self) -> tuple[float, float, float]:
+        """Shortest SO(3) rotation vector; q and -q intentionally coincide."""
+        q = self.canonical_so3()
         vector_norm = math.sqrt(q.x*q.x + q.y*q.y + q.z*q.z)
         if vector_norm < 1e-15:
             return (0.0, 0.0, 0.0)
@@ -439,6 +444,14 @@ class ReturnStatus(str, Enum):
 
 
 @dataclass(frozen=True, slots=True)
+class QuaternionMetric(str, Enum):
+    """Metric used for continuous quaternion error contracts."""
+
+    SO3 = "SO3"  # Physical orientation; q and -q are equivalent.
+    S3 = "S3"    # Spinor/register state; q and -q are distinct.
+
+
+@dataclass(frozen=True, slots=True)
 class DriftContract:
     """Instruction-local physical error envelope, in radians.
 
@@ -455,6 +468,7 @@ class DriftContract:
     disturbance_bound_rad: float = 0.0
     identity_tolerance_rad: float = 1e-6
     rebase_threshold_rad: float = 0.15
+    metric: QuaternionMetric = QuaternionMetric.SO3
 
     def __post_init__(self) -> None:
         names = (
@@ -467,6 +481,11 @@ class DriftContract:
             if not math.isfinite(value) or value < 0.0:
                 raise ValueError(f"{name} must be finite and non-negative")
             object.__setattr__(self, name, value)
+        try:
+            metric = QuaternionMetric(self.metric)
+        except (TypeError, ValueError) as exc:
+            raise ValueError("metric must be SO3 or S3") from exc
+        object.__setattr__(self, "metric", metric)
         if self.identity_tolerance_rad > self.max_return_error_rad:
             raise ValueError("identity tolerance cannot exceed max return error")
         if self.max_return_error_rad > self.rebase_threshold_rad:
@@ -521,7 +540,11 @@ def assess_return(
     received.require_unit()
     predicted = contract.propagate(input_error_bound_rad)
     residual = expected.inverse().multiply(received).normalized()
-    vector = residual.rotation_vector()
+    if contract.metric is QuaternionMetric.SO3:
+        residual = residual.canonical_so3()
+        vector = residual.rotation_vector()
+    else:
+        vector = residual.s3_log_vector()
     angle = math.sqrt(sum(component * component for component in vector))
 
     if not quality_sufficient or input_error_bound_rad > contract.max_input_error_rad:
@@ -582,7 +605,11 @@ def derive_innovation(
 
     increment = Quaternion.from_rotation_vector(tuple(v * dt for v in omega))
     predicted = previous_orientation.multiply(increment).normalized()
-    innovation = predicted.inverse().multiply(observed_orientation).normalized()
+    # An IMU supplies SO(3) orientation, not a signed spinor lift. Canonicalize
+    # this local residual so q and -q sensor encodings yield the same innovation.
+    innovation = (
+        predicted.inverse().multiply(observed_orientation).normalized().canonical_so3()
+    )
     vector = innovation.rotation_vector()
     return VibrationInnovation(
         predicted, observed_orientation, innovation, vector, uncertainty, dt
@@ -661,11 +688,16 @@ def assess_pair_return(
     for value in (*expected, *received):
         value.require_unit()
     predicted = contract.propagate(input_error_bound_rad)
-    residuals = tuple(
+    raw_residuals = tuple(
         expected[index].inverse().multiply(received[index]).normalized()
         for index in range(2)
     )
-    vectors = tuple(value.rotation_vector() for value in residuals)
+    if contract.metric is QuaternionMetric.SO3:
+        residuals = tuple(value.canonical_so3() for value in raw_residuals)
+        vectors = tuple(value.rotation_vector() for value in residuals)
+    else:
+        residuals = raw_residuals
+        vectors = tuple(value.s3_log_vector() for value in residuals)
     angles = tuple(math.sqrt(sum(component * component for component in vector))
                    for vector in vectors)
     combined = math.sqrt(sum(angle * angle for angle in angles))
