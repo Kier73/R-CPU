@@ -1415,6 +1415,200 @@ class TwoIInterpreter:
         return left, right
 
 
+_TWO_I_BRANCH_VERSION = "triplet-0.1-2i"
+
+
+@dataclass(frozen=True, slots=True)
+class TwoIBranchInstruction:
+    """Read one Boolean input and choose one exact 2I group element."""
+
+    address: int
+    input_index: int
+    when_false_index: int
+    when_true_index: int
+    label: str = "group-branch"
+
+    def __post_init__(self) -> None:
+        for name in ("address", "input_index"):
+            value = getattr(self, name)
+            if type(value) is not int or value < 0:
+                raise ValueError(f"{name} must be a non-negative integer")
+        for name in ("when_false_index", "when_true_index"):
+            value = getattr(self, name)
+            if type(value) is not int or not 0 <= value < 120:
+                raise ValueError(f"{name} must identify a 2I element in [0, 120)")
+        if not isinstance(self.label, str) or not self.label:
+            raise ValueError("branch instruction label must be non-empty")
+
+    def to_dict(self) -> dict:
+        return {
+            "address": self.address,
+            "input_index": self.input_index,
+            "when_false_index": self.when_false_index,
+            "when_true_index": self.when_true_index,
+            "label": self.label,
+        }
+
+    @classmethod
+    def from_dict(cls, data: dict) -> "TwoIBranchInstruction":
+        if not isinstance(data, dict):
+            raise ValueError("each 2I branch instruction must be a JSON object")
+        allowed = {
+            "address", "input_index", "when_false_index", "when_true_index", "label"
+        }
+        unknown = set(data) - allowed
+        if unknown:
+            raise ValueError(f"unknown 2I branch fields: {sorted(unknown)}")
+        required = {"address", "input_index", "when_false_index", "when_true_index"}
+        missing = required - set(data)
+        if missing:
+            raise ValueError(f"missing 2I branch fields: {sorted(missing)}")
+        return cls(**data)
+
+
+@dataclass(frozen=True, slots=True)
+class TwoIBranchEvaluation:
+    """Exact selected group factors and their ordered product for one input."""
+
+    input_bits: tuple[bool, ...]
+    selected_elements: tuple[TwoIElement, ...]
+    group_word: TwoIElement
+    program_digest: str
+
+
+@dataclass(frozen=True, slots=True)
+class TwoIBranchExecutionTrace:
+    """A Feistel round driven by a retained exact 2I branching-program result."""
+
+    initial_state: tuple[TwoIElement, TwoIElement]
+    final_state: tuple[TwoIElement, TwoIElement]
+    evaluation: TwoIBranchEvaluation
+
+
+@dataclass(frozen=True, slots=True)
+class TwoIBranchProgram:
+    """Straight-line branching program over the non-solvable binary icosahedral group.
+
+    Each instruction selects one of two exact group elements from one Boolean
+    input coordinate. The program output is the ordered non-commutative group
+    product. That product can itself become the F transform in a Feistel round.
+    """
+
+    instructions: tuple[TwoIBranchInstruction, ...]
+    version: str = _TWO_I_BRANCH_VERSION
+
+    def __post_init__(self) -> None:
+        instructions = tuple(self.instructions)
+        if len(instructions) > _MAX_PROGRAM_INSTRUCTIONS:
+            raise ValueError(f"2I branching program exceeds {_MAX_PROGRAM_INSTRUCTIONS} instructions")
+        if any(not isinstance(item, TwoIBranchInstruction) for item in instructions):
+            raise TypeError("instructions must contain TwoIBranchInstruction values")
+        addresses = [item.address for item in instructions]
+        if len(addresses) != len(set(addresses)):
+            raise ValueError("2I branching-program addresses must be unique")
+        if self.version != _TWO_I_BRANCH_VERSION:
+            raise ValueError(f"unsupported 2I branching-program version: {self.version!r}")
+        object.__setattr__(self, "instructions", instructions)
+
+    def to_dict(self) -> dict:
+        return {
+            "version": self.version,
+            "instructions": [instruction.to_dict() for instruction in self.instructions],
+        }
+
+    def to_json(self) -> str:
+        return json.dumps(
+            self.to_dict(), sort_keys=True, separators=(",", ":"),
+            ensure_ascii=False, allow_nan=False,
+        )
+
+    def digest(self) -> str:
+        return hashlib.sha256(self.to_json().encode("utf-8")).hexdigest()
+
+    @classmethod
+    def from_json(cls, source: str) -> "TwoIBranchProgram":
+        if not isinstance(source, str):
+            raise TypeError("2I branching-program source must be a string")
+        if len(source.encode("utf-8")) > _MAX_PROGRAM_BYTES:
+            raise ValueError("2I branching-program JSON exceeds the size limit")
+        try:
+            data = json.loads(source, object_pairs_hook=_json_no_duplicate_keys)
+        except (json.JSONDecodeError, UnicodeError) as exc:
+            raise ValueError("invalid 2I branching-program JSON") from exc
+        if not isinstance(data, dict):
+            raise ValueError("2I branching program must be a JSON object")
+        unknown = set(data) - {"version", "instructions"}
+        if unknown:
+            raise ValueError(f"unknown 2I branching-program fields: {sorted(unknown)}")
+        if data.get("version") != _TWO_I_BRANCH_VERSION:
+            raise ValueError(f"unsupported 2I branching-program version: {data.get('version')!r}")
+        raw_instructions = data.get("instructions")
+        if not isinstance(raw_instructions, list):
+            raise ValueError("2I branching-program instructions must be a JSON array")
+        return cls(
+            tuple(TwoIBranchInstruction.from_dict(item) for item in raw_instructions),
+            version=data["version"],
+        )
+
+    def evaluate(self, input_bits: Sequence[bool | int]) -> TwoIBranchEvaluation:
+        if isinstance(input_bits, (str, bytes)) or not isinstance(input_bits, Sequence):
+            raise TypeError("input_bits must be a sequence of Boolean values")
+        bits: list[bool] = []
+        for index, bit in enumerate(input_bits):
+            if type(bit) is bool:
+                bits.append(bit)
+            elif type(bit) is int and bit in (0, 1):
+                bits.append(bool(bit))
+            else:
+                raise ValueError(f"input bit {index} must be bool, 0, or 1")
+        group = two_i_group()
+        selected: list[TwoIElement] = []
+        word = TwoIElement.identity()
+        for instruction in self.instructions:
+            if instruction.input_index >= len(bits):
+                raise ValueError(
+                    f"input bit {instruction.input_index} is missing for instruction {instruction.address}"
+                )
+            element_index = (
+                instruction.when_true_index if bits[instruction.input_index]
+                else instruction.when_false_index
+            )
+            element = group[element_index]
+            selected.append(element)
+            word = word.multiply(element)
+        return TwoIBranchEvaluation(
+            tuple(bits), tuple(selected), word, self.digest()
+        )
+
+    def execute_pair(
+        self,
+        initial_state: tuple[TwoIElement, TwoIElement],
+        input_bits: Sequence[bool | int],
+    ) -> TwoIBranchExecutionTrace:
+        if (
+            len(initial_state) != 2
+            or not all(isinstance(value, TwoIElement) for value in initial_state)
+        ):
+            raise TypeError("2I Feistel state must contain exactly two TwoIElement registers")
+        evaluation = self.evaluate(input_bits)
+        transform = lambda value: value.multiply(evaluation.group_word)
+        final_state = feistel_round(*initial_state, transform)
+        return TwoIBranchExecutionTrace(initial_state, final_state, evaluation)
+
+    def reverse_pair(
+        self, trace: TwoIBranchExecutionTrace
+    ) -> tuple[TwoIElement, TwoIElement]:
+        if not isinstance(trace, TwoIBranchExecutionTrace):
+            raise TypeError("trace must be a TwoIBranchExecutionTrace")
+        if trace.evaluation.program_digest != self.digest():
+            raise ValueError("2I branch trace does not belong to this program")
+        verified = self.evaluate(trace.evaluation.input_bits)
+        if verified != trace.evaluation:
+            raise ValueError("2I branch trace input/evaluation record is inconsistent")
+        transform = lambda value: value.multiply(verified.group_word)
+        return feistel_inverse(*trace.final_state, transform)
+
+
 def quaternion_pair_to_iq(
     state: Quaternion, *, channels: tuple[int, int] = (0, 1)
 ) -> tuple[tuple[int, complex], tuple[int, complex]]:
@@ -1435,8 +1629,9 @@ __all__ = [
     "PairReturnAssessment",
     "ReturnStatus", "TripletInstruction", "TripletInterpreter",
     "TwoIElement", "TwoIInstruction", "TwoIExecutionStep", "TwoIExecutionTrace",
-    "TwoIInterpreter", "QuaternionOpcode", "ProgramInstruction", "TripletProgram",
-    "BranchAmbiguityError",
+    "TwoIInterpreter", "TwoIBranchInstruction", "TwoIBranchEvaluation",
+    "TwoIBranchExecutionTrace", "TwoIBranchProgram", "QuaternionOpcode",
+    "ProgramInstruction", "TripletProgram", "BranchAmbiguityError",
     "VibrationInnovation", "assess_return", "assess_pair_return",
     "derive_innovation",
     "derive_innovation_from_feature_frame", "estimate_local_amplification",
