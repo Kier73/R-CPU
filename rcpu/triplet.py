@@ -430,6 +430,13 @@ class DriftContract:
             raise ValueError("identity tolerance cannot exceed max return error")
         if self.max_return_error_rad > self.rebase_threshold_rad:
             raise ValueError("rebase threshold cannot be below max return error")
+        for name in (
+            "max_input_error_rad", "max_return_error_rad",
+            "identity_tolerance_rad", "rebase_threshold_rad",
+            "disturbance_bound_rad",
+        ):
+            if getattr(self, name) > math.pi:
+                raise ValueError(f"{name} cannot exceed pi radians")
 
     def propagate(self, input_error_rad: float) -> float:
         error = float(input_error_rad)
@@ -859,7 +866,7 @@ class ProgramInstruction:
     alternate: tuple[float, float, float, float] | None = None
     axis: tuple[float, float, float] = (0.0, 0.0, 1.0)
     gain_rad: float = 0.0
-    branch_guard_abs_w: float = 0.0
+    branch_guard_abs_w: float | None = None
     contract: DriftContract = DriftContract()
     phase_advance_rad: float = 0.0
     phase_window: tuple[float, float] | None = None
@@ -917,15 +924,22 @@ class ProgramInstruction:
         if not math.isfinite(gain):
             raise ValueError("gain_rad must be finite")
         object.__setattr__(self, "gain_rad", gain)
-        guard = float(self.branch_guard_abs_w)
+        if not isinstance(self.contract, DriftContract):
+            raise TypeError("contract must be a DriftContract")
+        minimum_guard = math.sin(min(self.contract.max_input_error_rad, math.pi) / 2.0)
+        if self.branch_guard_abs_w is None:
+            guard = minimum_guard if opcode is QuaternionOpcode.HEMISPHERE_SELECT else 0.0
+        else:
+            guard = float(self.branch_guard_abs_w)
         if not math.isfinite(guard) or not 0.0 <= guard < 1.0:
             raise ValueError("branch_guard_abs_w must be finite and in [0, 1)")
         if opcode is not QuaternionOpcode.HEMISPHERE_SELECT and guard != 0.0:
             raise ValueError(f"{opcode.value} does not accept branch_guard_abs_w")
+        if opcode is QuaternionOpcode.HEMISPHERE_SELECT and guard + 1e-15 < minimum_guard:
+            raise ValueError(
+                "branch guard must cover the quaternion scalar uncertainty implied by max_input_error_rad"
+            )
         object.__setattr__(self, "branch_guard_abs_w", guard)
-
-        if not isinstance(self.contract, DriftContract):
-            raise TypeError("contract must be a DriftContract")
 
         advance = float(self.phase_advance_rad)
         if not math.isfinite(advance) or advance < 0.0:
