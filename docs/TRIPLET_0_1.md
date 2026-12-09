@@ -1,164 +1,171 @@
 # Triplet-0.1: reversible computation as a vibration interpreter
 
 **Status:** software reference implementation and experiment contract  
-**Module:** `rcpu.triplet`  
-**Tests:** `tests/test_triplet.py`  
+**Module:** rcpu.triplet  
+**Tests:** tests/test_triplet.py  
 **Non-claims:** no cryptographic purpose, no demonstrated physical computation, no acoustic time-reversal implementation, and no hardware universality claim.
 
 Triplet explores a language in which an instruction is a state transformation with a temporal address and an explicit physical error contract. The physical medium supplies a reference trajectory; measured deviations from that trajectory become candidate computational inputs.
 
-The current implementation is a software interpreter and mathematical test bed. It does not claim that the medium itself has yet executed a quaternion instruction.
+The implementation has two software backends: a continuous quaternion interpreter with drift admission, and an exact finite binary-icosahedral interpreter. Neither claims that the medium itself has yet executed a quaternion instruction.
 
 ## 1. Machine configuration
 
 The logical configuration is:
 
-```
+~~~text
 C = (L, R, phase, program_counter, retained_history)
-```
+~~~
 
-- `L`, `R`: unit-quaternion registers.
-- `phase`: unwrapped oscillator phase, distinct from wall-clock time.
-- `program_counter`: discrete instruction address.
-- `retained_history`: instruction and phase snapshots needed to uncompute.
+- L, R: unit-quaternion registers.
+- phase: unwrapped oscillator phase, distinct from wall-clock time.
+- program_counter: discrete instruction address.
+- retained_history: instruction and phase snapshots needed to uncompute.
 
 The wider physical machine also has an observed medium state and its uncertainty/provenance. Those physical records are not silently treated as exact logical registers.
 
 ## 2. Reversible instruction primitive
 
-For a deterministic map `F: G -> G` on a group of unit quaternions:
+For a deterministic map F from a group G to itself:
 
-```
+~~~text
 round(L, R, F) = (R, L * F(R))
 inverse(L1, R1, F) = (R1 * inverse(F(L1)), L1)
-```
+~~~
 
-No inverse of `F` is needed. `F` may be many-to-one or constant. The complete pair transition remains bijective because the original `R` is retained in the swapped register.
+No inverse of F is needed. F may be many-to-one or constant. The complete pair transition remains bijective because the original R is retained in the swapped register.
 
-The return path must re-evaluate the same deterministic `F` with the same contextual inputs. A phase-dependent instruction therefore records its `PhaseSnapshot`. A changed phase, external state, random draw, or medium realization is a changed instruction unless that additional state is also retained.
+The return path must re-evaluate the same deterministic F with the same contextual inputs. A phase-dependent instruction therefore records its PhaseSnapshot. A changed phase, external state, random draw, or medium realization is a changed instruction unless that additional state is also retained.
 
-This is a reversible embedding of an operation, not evidence that physical dissipation reverses. It also does not imply that the output of `F` can be recovered from `F(R)` alone.
+This is a reversible embedding of an operation, not evidence that physical dissipation reverses. It also does not imply that the output of F can be recovered from F(R) alone.
 
 ## 3. Exact finite backend: binary icosahedral group
 
-The finite backend constructs the 120 unit quaternions of the binary icosahedral group (the vertices of the 600-cell). It uses exact coordinates in:
+The finite backend constructs the 120 unit quaternions of the binary icosahedral group, represented by the vertices of the 600-cell. It uses exact coordinates in the quadratic integer ring:
 
-[
-mathbb Z[phi],qquad phi=(1+sqrt5)/2,qquad phi^2=phi+1.
-]
+~~~text
+Z[phi], where phi = (1 + sqrt(5))/2 and phi^2 = phi + 1
+~~~
 
-Stored coordinates are twice the quaternion coordinates. Each coefficient is an integer pair `(a,b)` representing `a + b*phi`. This makes membership, multiplication, conjugation, inversion and the multiplication table exact; no floating-point normalization is used for group operations.
+Stored coordinates are twice the quaternion coordinates. Each coefficient is an integer pair (a,b) representing a + b*phi. This makes membership, multiplication, conjugation, inversion and the multiplication table exact; no floating-point normalization is used for group operations.
 
 The implementation verifies at construction that:
 - there are exactly 120 distinct coordinates;
 - every coordinate has unit norm exactly;
 - multiplication remains in the coordinate set.
 
-`TwoIElement.to_float()` is an observation/convenience conversion only. Use `TwoIElement.multiply()`, `inverse()`, `two_i_group()` and `two_i_multiplication_table()` for exact operations.
+TwoIElement.to_float() is an observation/convenience conversion only. Use TwoIElement.multiply(), inverse(), two_i_group() and two_i_multiplication_table() for exact operations.
 
-This finite group is useful as a discrete instruction alphabet. Its non-solvability makes it relevant to Barrington-style branching-program results, but this repository does not yet implement a compiler proving a program's NC¹ representation, unbounded storage, or a complete general-purpose language.
+This finite group is useful as a discrete instruction alphabet. Its non-solvability makes it relevant to Barrington-style branching-program results, but this repository does not yet implement a compiler proving a program's NC1 representation, unbounded storage, or a complete general-purpose language.
 
-The exact 2I backend is deliberately distinct from the continuous floating-point backend.
+TwoIInterpreter provides phase-addressed Feistel execution and exact reverse execution over this group. Its phase history is retained, and reverse() can restore the original phase clock as well as the two registers.
 
 ## 4. Continuous backend: S3 and SO(3)
 
-`Quaternion` provides finite floating-point quaternion arithmetic, normalization, inverse, exponential/logarithmic rotation-vector conversion, and a geodesic angular distance.
+Quaternion provides floating-point quaternion arithmetic, normalization, inverse, exponential/logarithmic rotation-vector conversion, and geodesic angular distance.
 
-A unit quaternion represents an element of S³. Physical orientation is in SO(3), where `q` and `-q` denote the same orientation. The residual and angular-distance operations canonicalize this double-cover ambiguity.
+A unit quaternion represents an element of S3. Physical orientation is in SO(3), where q and -q denote the same orientation. The residual and angular-distance operations canonicalize this double-cover ambiguity.
 
-For rotation vector (	hetainmathbb R^3):
+For a rotation vector theta in R3, the exponential is:
 
-[
-operatorname{Exp}_q(	heta)=
-left(cosrac{|	heta|}{2},
-rac{	heta}{|	heta|}sinrac{|	heta|}{2}ight).
-]
+~~~text
+Exp_q(theta) = (cos(|theta|/2), sin(|theta|/2) * theta/|theta|)
+~~~
 
-The logarithm returns the shortest SO(3) rotation vector. At the 180-degree boundary the axis sign is canonicalized deterministically; applications requiring signed spinor phase must retain that information separately instead of quotienting by `q ~ -q`.
+The logarithm returns the shortest SO(3) rotation vector. At the 180-degree boundary the axis sign is canonicalized deterministically; applications requiring signed spinor phase must retain that information separately instead of quotienting by q ~ -q.
 
 ## 5. Vibration as ground plus innovation
 
-Given a previous orientation (q_{n-1}), body-frame angular velocity (omega_n), elapsed time (Delta t), and observed orientation (q_n):
+Given a previous orientation q[n-1], body-frame angular velocity omega[n], elapsed time dt, and observed orientation q[n]:
 
-[
-hat q_n=q_{n-1}operatorname{Exp}_q(omega_nDelta t)
-]
+~~~text
+predicted q[n] = q[n-1] * Exp_q(omega[n] * dt)
+innovation q[n] = inverse(predicted q[n]) * observed q[n]
+innovation vector = Log_SO3(innovation q[n])
+~~~
 
-[
-delta_n=operatorname{Log}_{SO(3)}(hat q_n^{-1}q_n).
-]
-
-The predicted orientation is the grounded continuation. The innovation is the measured deviation. `derive_innovation()` implements this operation and requires the caller to supply a calibrated absolute angular uncertainty bound. Floating-point precision is not substituted for sensor calibration.
+The predicted orientation is the grounded continuation. The innovation is the measured deviation. derive_innovation() implements this operation and requires the caller to supply a calibrated absolute angular uncertainty bound. Floating-point precision is not substituted for sensor calibration.
 
 The current function uses a body-frame **right increment** convention. Sensors using world-frame increments must transform their increment or choose a matching composition convention before calling it.
 
-### Two complex channels
+### PSA feature-frame bridge
 
-A quaternion has four real coordinates. The reference mapping:
+derive_innovation_from_feature_frame() bridges a PSA FeatureFrame into this path. It requires calibrated angular-rate features in rad/s, validates channel freshness and missing-data policy, propagates per-axis rate uncertainty over the actual elapsed time, and retains frame digest, channel and timestamp provenance. Additional attitude uncertainty from the previous and observed orientations must be supplied by the caller.
 
-[
-q=(w,x,y,z)longleftrightarrow (w+xi, y+zi)
-]
+The expected feature names are omega_x_rad_s, omega_y_rad_s and omega_z_rad_s. Callers can provide a different explicit three-name tuple.
 
-places those coordinates in two complex channels. A unit quaternion satisfies:
+## 6. Two complex channels
 
-[
-|z_1|^2+|z_2|^2=1.
-]
+A quaternion has four real coordinates. The reference mapping is:
 
-This is a representation correspondence, not a claim that arbitrary physical modes will naturally satisfy the unit-energy constraint or implement quaternion multiplication. A capture path must preserve amplitude, calibration and provenance before any normalization step.
+~~~text
+q = (w, x, y, z)
+first complex channel  = w + x*i
+second complex channel = y + z*i
+~~~
 
-## 6. Phase-addressed instruction and uncomputation
+A unit quaternion satisfies:
 
-`PhaseClock` stores an unwrapped phase. A `PhaseSnapshot` records:
+~~~text
+abs(first)^2 + abs(second)^2 = 1
+~~~
+
+This is a representation correspondence, not a claim that arbitrary physical modes will naturally satisfy the unit-energy constraint or implement quaternion multiplication. A capture path must preserve raw amplitude, calibration and provenance before any normalization step.
+
+## 7. Phase-addressed instruction and uncomputation
+
+PhaseClock stores an unwrapped phase. A PhaseSnapshot records:
 - the discrete program counter;
 - the integer phase epoch;
 - the phase within the cycle.
 
-A `TripletInstruction` maps its right register to another unit quaternion using both the register and recorded phase. A phase window can restrict when it is eligible. The interpreter stores the phase snapshot for every executed round.
+A TripletInstruction maps its right register to another unit quaternion using both the register and recorded phase. A phase window can restrict when it is eligible. The continuous interpreter stores the phase snapshot for every executed round.
 
-The interpreter reverses the trace in reverse instruction order and reuses each recorded phase. It does not ask the current oscillator what the old phase was. This is the key history requirement for reversible phase-addressed execution.
+TwoIInstruction and TwoIInterpreter provide the corresponding exact finite-group path. Both interpreters reverse the trace in reverse instruction order and reuse each recorded phase. They do not ask the current oscillator what the old phase was.
 
-The interpreter is a deterministic software reference. It does not yet include branching bytecode, an allocator, an unbounded memory subsystem, or a scheduler for multiple physical channels.
+The trace retains both initial and final unwrapped phase. Passing the matching clock to reverse() restores the complete register-and-phase configuration. If the caller omits the clock, reverse() restores the registers only; the trace still retains the phase needed for later restoration.
 
-## 7. Drift contract and return residual
+The interpreters are deterministic software references. They do not yet include branching bytecode, an allocator, an unbounded memory subsystem, or a scheduler for multiple physical channels.
 
-Each instruction has a `DriftContract` in radians:
+## 8. Drift contract and return residual
 
-[
-e_{i+1}leq kappa_i e_i+eta_i
-]
+Each continuous instruction has a DriftContract in radians:
 
-- (kappa_i): declared maximum amplification.
-- (eta_i): additional disturbance allowance.
-- `max_input_error_rad`: maximum admitted input uncertainty.
-- `max_return_error_rad`: tolerated return error.
-- `rebase_threshold_rad`: hard local-rebase boundary.
-- `identity_tolerance_rad`: identity residual threshold.
+~~~text
+error_next <= max_amplification * error_now + disturbance_bound
+~~~
+
+- max_amplification: declared maximum local error gain.
+- disturbance_bound: additional disturbance allowance.
+- max_input_error: maximum admitted input uncertainty.
+- max_return_error: tolerated return error.
+- rebase_threshold: local-rebase boundary.
+- identity_tolerance: identity residual threshold.
 
 For expected and received unit orientations:
 
-[
-r=q_{m expected}^{-1}q_{m received}
-]
+~~~text
+residual q = inverse(expected q) * received q
+residual vector = Log_SO3(residual q)
+~~~
 
-and the SO(3) residual is its shortest rotation vector. Both angle and direction are retained.
+Both residual angle and direction are retained.
 
-`assess_return()` reports:
+assess_return() reports:
 
 | Status | Meaning |
 |---|---|
-| `IDENTITY` | measured residual is within identity tolerance |
-| `ACCEPT` | residual and propagated error fit the instruction contract |
-| `REBASE` | the local reference should be re-established |
-| `DEFER` | quality or input uncertainty is insufficient |
-| `DIVERGE` | residual exceeds the rebase envelope |
+| IDENTITY | measured residual is within identity tolerance |
+| ACCEPT | residual and propagated error fit the instruction contract |
+| REBASE | the local reference should be re-established |
+| DEFER | quality or input uncertainty is insufficient |
+| DIVERGE | residual exceeds the rebase envelope |
 
-The error recurrence composes across instructions. Its parameters are declarations until calibrated. `estimate_local_amplification()` provides a finite-difference local estimate along three tangent directions; it is not a rigorous global Lipschitz bound.
+The error recurrence composes across instructions. Its parameters are declarations until calibrated. estimate_local_amplification() provides a finite-difference local estimate along three tangent directions; it is not a rigorous global Lipschitz bound.
 
 A reversible map may still be ill-conditioned. Reversibility guarantees exact algebraic reconstruction in the ideal model; it does not guarantee robustness to perturbations.
 
-## 8. Logical return versus physical return
+## 9. Logical return versus physical return
 
 The software inverse recomputes the same deterministic map and applies the group inverse. Physical wavefield refocusing is a different experiment.
 
@@ -172,26 +179,25 @@ Reciprocity is not synonymous with exact time reversal. A real return path must 
 
 A measured physical residual is retained, not assumed to cancel. If an instruction depends on a fluctuating medium realization, that realization must be recorded as state or included in the disturbance bound before deterministic uncomputation can be claimed.
 
-## 9. Software API
+## 10. Software API
 
-Key entry points:
-
-- `TwoIElement`, `two_i_group()`, `two_i_multiplication_table()`: exact finite backend.
-- `Quaternion`: continuous S³/SO(3) arithmetic and two-IQ-channel mapping.
-- `feistel_round()`, `feistel_inverse()`: generic group-level reversible round.
-- `PhaseClock`, `PhaseSnapshot`: retained temporal addressing.
-- `TripletInstruction`, `TripletInterpreter`: phase-addressed execution and reverse trace.
-- `DriftContract`, `assess_return()`: error budgets and residual outcomes.
-- `derive_innovation()`: grounded prediction versus measured vibration.
-- `estimate_local_amplification()`: finite-difference instruction sensitivity.
+- TwoIElement, two_i_group(), two_i_multiplication_table(): exact finite backend.
+- TwoIInstruction, TwoIInterpreter: phase-addressed exact finite execution.
+- Quaternion: continuous S3/SO(3) arithmetic and two-complex-channel mapping.
+- feistel_round(), feistel_inverse(): generic group-level reversible round.
+- PhaseClock, PhaseSnapshot: retained temporal addressing.
+- TripletInstruction, TripletInterpreter: phase-addressed execution and reverse trace.
+- DriftContract, assess_return(): error budgets and residual outcomes.
+- derive_innovation(), derive_innovation_from_feature_frame(): grounded prediction versus measured vibration, including the PSA bridge.
+- estimate_local_amplification(): finite-difference instruction sensitivity.
 
 Run the regression suite:
 
-```bash
+~~~bash
 python -m unittest discover -s tests -v
-```
+~~~
 
-## 10. Next falsifiable physical experiment
+## 11. Next falsifiable physical experiment
 
 The first physical experiment should not claim computation. It should establish whether an observed two-channel signal can be represented repeatably as a bounded quaternion trajectory.
 
