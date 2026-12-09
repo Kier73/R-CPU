@@ -56,9 +56,32 @@ The implementation verifies at construction that:
 
 TwoIElement.to_float() is an observation/convenience conversion only. Use TwoIElement.multiply(), inverse(), two_i_group() and two_i_multiplication_table() for exact operations.
 
-This finite group is useful as a discrete instruction alphabet. Its non-solvability makes it relevant to Barrington-style branching-program results, but this repository does not yet implement a compiler proving a program's NC1 representation, unbounded storage, or a complete general-purpose language.
+This finite group is non-solvable: its quotient by the central subgroup {+1,-1} is A5, which is non-solvable. It is therefore a suitable group for Barrington-style branching programs, where an input-dependent ordered product over a fixed finite non-solvable group represents NC1 computations.
 
-TwoIInterpreter provides phase-addressed Feistel execution and exact reverse execution over this group. Its phase history is retained, and reverse() can restore the original phase clock as well as the two registers.
+The repository now includes TwoIBranchProgram. Each serialized instruction reads one Boolean input coordinate and selects one of two exact 2I element indices. evaluate() multiplies the selected elements in program order; multiplication is non-commutative, so order is part of program meaning. The resulting group word is then available as a Feistel F:
+
+~~~text
+F_input(q) = group_word(input_bits)
+round(L, R, F_input) = (R, L * group_word(input_bits))
+~~~
+
+F is deliberately constant with respect to R and therefore lossy as an individual map. The Feistel pair remains bijective. TwoIBranchProgram.execute_pair() records the selected input bits and exact group word; reverse_pair() verifies the program digest, recomputes that word from the retained bits, and uncomputes the pair exactly.
+
+A minimal 2I branching program looks like:
+
+~~~json
+{
+  "version": "triplet-0.1-2i",
+  "instructions": [
+    {"address": 0, "input_index": 0, "when_false_index": 2, "when_true_index": 7},
+    {"address": 1, "input_index": 1, "when_false_index": 31, "when_true_index": 12}
+  ]
+}
+~~~
+
+Element indices refer to the deterministic ordering returned by two_i_group(). The JSON parser rejects unknown fields, duplicate keys, invalid group indices, duplicate addresses and unsupported versions. This is an exact branching-program evaluator, not a circuit-to-Barrington compiler: it does not yet synthesize a group program from an arbitrary Boolean circuit or establish an automatic NC1 compilation pipeline. It also does not provide unbounded storage or a complete general-purpose language.
+
+TwoIInterpreter provides a separate phase-addressed exact Feistel instruction path. Its phase history is retained, and reverse() can restore the original phase clock as well as the two registers.
 
 ## 4. Continuous backend: S3 and SO(3)
 
@@ -236,6 +259,7 @@ A measured physical residual is retained, not assumed to cancel. If an instructi
 
 - TwoIElement, two_i_group(), two_i_multiplication_table(): exact finite backend.
 - TwoIInstruction, TwoIInterpreter: phase-addressed exact finite execution.
+- TwoIBranchProgram: serialized Boolean branching instructions, exact ordered 2I group products and lossy-Feistel embedding.
 - Quaternion: continuous S3/SO(3) arithmetic and two-complex-channel mapping.
 - feistel_round(), feistel_inverse(): generic group-level reversible round.
 - PhaseClock, PhaseSnapshot: retained temporal addressing.
@@ -253,7 +277,7 @@ python -m unittest discover -s tests -v
 python -m rcpu.triplet_demo
 ~~~
 
-The console entry point `rcpu-triplet-demo` runs the same demonstration after package installation.
+The console entry point `rcpu-triplet-demo` runs the same demonstration after package installation. The demo also reports the exact 2I branch program's group-word result and its Feistel round-trip.
 
 ## 12. Next falsifiable physical experiment
 
