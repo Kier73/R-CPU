@@ -552,7 +552,9 @@ def derive_innovation_from_feature_frame(
     }:
         raise ValueError("angular-rate feature descriptor unit must be rad/s")
     validate_frame_freshness(frame, descriptor, now_ns)
-    if frame.flags & FeatureFlag.MISSING_SAMPLES and not allow_partial:
+    if (
+        frame.flags & FeatureFlag.MISSING_SAMPLES or frame.confidence < 1.0
+    ) and not allow_partial:
         raise ValueError("partial angular-rate frame requires explicit allow_partial=True")
     if type(previous_timestamp_ns) is not int or previous_timestamp_ns < 0:
         raise ValueError("previous_timestamp_ns must be a non-negative integer")
@@ -707,7 +709,8 @@ class TripletInterpreter:
             ):
                 status = ReturnStatus.DEFER
                 break
-            predicted = instruction.contract.propagate(error)
+            input_error = error
+            predicted = instruction.contract.propagate(input_error)
             if predicted > instruction.contract.max_return_error_rad:
                 status = ReturnStatus.DEFER
                 break
@@ -723,9 +726,7 @@ class TripletInterpreter:
             left, right = feistel_round(left, right, apply)
             error = predicted
             steps.append(ExecutionStep(
-                instruction, phase, before, (left, right),
-                steps[-1].predicted_error_bound_rad if steps else initial_error_bound_rad,
-                predicted,
+                instruction, phase, before, (left, right), input_error, predicted
             ))
             clock.advance(instruction.phase_advance_rad)
 
