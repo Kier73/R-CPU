@@ -443,7 +443,6 @@ class ReturnStatus(str, Enum):
     DIVERGE = "DIVERGE"
 
 
-@dataclass(frozen=True, slots=True)
 class QuaternionMetric(str, Enum):
     """Metric used for continuous quaternion error contracts."""
 
@@ -453,8 +452,9 @@ class QuaternionMetric(str, Enum):
 
 @dataclass(frozen=True, slots=True)
 class DriftContract:
-    """Instruction-local physical error envelope, in radians.
+    """Instruction-local error envelope in SO3 or S3 radians.
 
+    The metric selects whether antipodal unit quaternions are equivalent.
     The recurrence is e_next <= max_amplification*e + disturbance_bound_rad.
     max_amplification describes the complete two-register Feistel transition
     in the product-manifold metric, not merely the nonlinear F map.
@@ -535,7 +535,7 @@ def assess_return(
     input_error_bound_rad: float = 0.0,
     quality_sufficient: bool = True,
 ) -> ReturnAssessment:
-    """Compare a measured return with the expected orientation on SO(3)."""
+    """Compare a return using the contract's SO3 or S3 quaternion metric."""
     expected.require_unit()
     received.require_unit()
     predicted = contract.propagate(input_error_bound_rad)
@@ -682,7 +682,7 @@ def assess_pair_return(
     input_error_bound_rad: float = 0.0,
     quality_sufficient: bool = True,
 ) -> PairReturnAssessment:
-    """Assess both register residuals under the product-manifold metric."""
+    """Assess both register residuals under the contract's product metric."""
     if len(expected) != 2 or len(received) != 2:
         raise ValueError("pair return assessment requires exactly two registers")
     for value in (*expected, *received):
@@ -1000,13 +1000,17 @@ class ProgramInstruction:
         object.__setattr__(self, "gain_rad", gain)
         if not isinstance(self.contract, DriftContract):
             raise TypeError("contract must be a DriftContract")
-        # A physical SO(3) angular error e moves the S3 scalar coordinate by
-        # at most the chord length 2*sin(e/4). This is the exact worst-case
-        # bound over all unit-quaternion states and perturbation axes.
-        minimum_guard = 2.0 * math.sin(self.contract.max_input_error_rad / 4.0)
+        # Bound the scalar-coordinate shift over the selected quaternion metric.
+        # The S3 chord bound is 2*sin(e/2); the SO3 lift bound is 2*sin(e/4).
+        if self.contract.metric is QuaternionMetric.SO3:
+            minimum_guard = 2.0 * math.sin(self.contract.max_input_error_rad / 4.0)
+            no_branch_bound = 2.0 * math.pi / 3.0
+        else:
+            minimum_guard = 2.0 * math.sin(self.contract.max_input_error_rad / 2.0)
+            no_branch_bound = math.pi / 3.0
         if opcode is QuaternionOpcode.HEMISPHERE_SELECT and minimum_guard >= 1.0:
             raise ValueError(
-                "hemisphere selection cannot be bounded for input error >= 2*pi/3"
+                f"hemisphere selection cannot be bounded for input error >= {no_branch_bound} radians"
             )
         if self.branch_guard_abs_w is None:
             guard = minimum_guard if opcode is QuaternionOpcode.HEMISPHERE_SELECT else 0.0
