@@ -117,7 +117,7 @@ The current function uses a body-frame **right increment** convention. Sensors u
 
 derive_innovation_from_feature_frame() bridges a PSA FeatureFrame into this path. It requires calibrated angular-rate features in rad/s, validates channel freshness and missing-data policy, propagates per-axis rate uncertainty over the actual elapsed time, and retains frame digest, channel and timestamp provenance. Additional attitude uncertainty from the previous and observed orientations must be supplied by the caller.
 
-The expected feature names are omega_x_rad_s, omega_y_rad_s and omega_z_rad_s. Callers can provide a different explicit three-name tuple.
+The expected feature names are omega_x_rad_s, omega_y_rad_s and omega_z_rad_s. Callers can provide a different explicit three-name tuple. Because an IMU supplies SO(3) orientation rather than a signed spinor lift, derive_innovation() canonicalizes the local residual so q and -q encodings yield the same innovation. Direct IQ-to-quaternion ingestion remains able to preserve a signed S3 state.
 
 ## 6. Two complex channels
 
@@ -171,7 +171,7 @@ The current built-in F operators are:
 | SCALAR_PHASE | Right-multiply a rotation whose angle is gain times the input quaternion's scalar coordinate |
 | HEMISPHERE_SELECT | Select one of two constants according to the sign of the input scalar coordinate |
 
-HEMISPHERE_SELECT is deliberately discontinuous at w=0. Its branch_guard_abs_w defaults to the scalar-coordinate uncertainty implied by the instruction's max_input_error_rad, using the conservative exact scalar-coordinate bound 2*sin(error/4). A caller may declare a larger guard, but not a smaller one. If the input falls inside that guard, execution returns DEFER without committing that round or advancing its phase clock. The guard is expressed in quaternion scalar-coordinate units, not radians.
+HEMISPHERE_SELECT is deliberately discontinuous at w=0. Its branch_guard_abs_w defaults to the scalar-coordinate uncertainty implied by max_input_error_rad. For SO3 angular uncertainty e, the exact worst-case scalar-coordinate shift is 2*sin(e/4); for S3 geodesic uncertainty it is 2*sin(e/2). A caller may declare a larger guard, but not a smaller one. If the input falls inside that guard, execution returns DEFER without committing that round or advancing its phase clock. The guard is expressed in quaternion scalar-coordinate units, not radians.
 
 A minimal program looks like:
 
@@ -205,7 +205,7 @@ This is a small straight-line operator language, not yet a complete programming 
 
 ## 9. Drift contract and return residual
 
-Each continuous instruction has a DriftContract in radians:
+Each continuous instruction has a DriftContract with a selected metric:
 
 ~~~text
 error_next <= max_amplification * error_now + disturbance_bound
@@ -217,12 +217,15 @@ error_next <= max_amplification * error_now + disturbance_bound
 - max_return_error: tolerated return error.
 - rebase_threshold: local-rebase boundary.
 - identity_tolerance: identity residual threshold.
+- metric: SO3 treats q and -q as the same physical orientation; S3 treats them as distinct spinor/register states.
 
+All angular bounds and local amplification estimates must use the same metric as the instruction's DriftContract. For physical IMU attitude, SO3 is the usual choice. For a computational register whose quaternion sign is meaningful, select S3.
 For expected and received unit orientations:
 
 ~~~text
 residual q = inverse(expected q) * received q
-residual vector = Log_SO3(residual q)
+residual vector = Log_SO3(residual q) when metric=SO3
+residual vector = Log_S3(residual q) when metric=S3
 ~~~
 
 Both residual angle and direction are retained.
@@ -237,7 +240,7 @@ assess_return() reports:
 | DEFER | quality or input uncertainty is insufficient |
 | DIVERGE | residual exceeds the rebase envelope |
 
-The error recurrence composes across instructions. Its parameters are declarations until calibrated. estimate_local_amplification() estimates the local gain of F alone. estimate_feistel_round_amplification() perturbs all six input tangent directions and measures the complete two-register round in the product-manifold metric; it remains a finite-difference estimate, not a rigorous global Lipschitz bound.
+The error recurrence composes across instructions. Its parameters are declarations until calibrated. estimate_local_amplification() estimates the local gain of F alone. estimate_feistel_round_amplification() perturbs all six input tangent directions and measures the complete two-register round in the selected product-manifold metric; pass the same metric as the instruction contract. Both remain finite-difference estimates, not rigorous global Lipschitz bounds.
 
 assess_pair_return() retains both register residuals and combines their angles with the product metric: sqrt(angle_L^2 + angle_R^2). This avoids accepting a round merely because each register residual looks small in isolation.
 
