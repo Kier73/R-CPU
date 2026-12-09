@@ -443,6 +443,18 @@ class ReturnAssessment:
     predicted_error_bound_rad: float
 
 
+@dataclass(frozen=True, slots=True)
+class PairReturnAssessment:
+    """Return residual for the complete (L,R) machine state."""
+
+    status: ReturnStatus
+    residuals: tuple[Quaternion, Quaternion]
+    residual_vectors_rad: tuple[tuple[float, float, float], tuple[float, float, float]]
+    residual_angles_rad: tuple[float, float]
+    residual_norm_rad: float
+    predicted_error_bound_rad: float
+
+
 def assess_return(
     expected: Quaternion,
     received: Quaternion,
@@ -582,6 +594,45 @@ def derive_innovation_from_feature_frame(
     )
 
 
+def assess_pair_return(
+    expected: tuple[Quaternion, Quaternion],
+    received: tuple[Quaternion, Quaternion],
+    contract: DriftContract,
+    *,
+    input_error_bound_rad: float = 0.0,
+    quality_sufficient: bool = True,
+) -> PairReturnAssessment:
+    """Assess both register residuals under the product-manifold metric."""
+    if len(expected) != 2 or len(received) != 2:
+        raise ValueError("pair return assessment requires exactly two registers")
+    for value in (*expected, *received):
+        value.require_unit()
+    predicted = contract.propagate(input_error_bound_rad)
+    residuals = tuple(
+        expected[index].inverse().multiply(received[index]).normalized()
+        for index in range(2)
+    )
+    vectors = tuple(value.rotation_vector() for value in residuals)
+    angles = tuple(math.sqrt(sum(component * component for component in vector))
+                   for vector in vectors)
+    combined = math.sqrt(sum(angle * angle for angle in angles))
+
+    if not quality_sufficient or input_error_bound_rad > contract.max_input_error_rad:
+        status = ReturnStatus.DEFER
+    elif combined <= contract.identity_tolerance_rad:
+        status = ReturnStatus.IDENTITY
+    elif combined <= contract.max_return_error_rad and predicted <= contract.max_return_error_rad:
+        status = ReturnStatus.ACCEPT
+    elif combined <= contract.rebase_threshold_rad:
+        status = ReturnStatus.REBASE
+    else:
+        status = ReturnStatus.DIVERGE
+
+    return PairReturnAssessment(
+        status, residuals, vectors, angles, combined, predicted
+    )
+
+
 def estimate_local_amplification(
     transform: Callable[[Quaternion, PhaseSnapshot], Quaternion],
     state: Quaternion,
@@ -606,6 +657,50 @@ def estimate_local_amplification(
         perturbed_state = state.multiply(Quaternion.from_rotation_vector(tangent)).normalized()
         output = transform(perturbed_state, phase).require_unit()
         gains.append(base.angular_distance(output) / step)
+    return max(gains)
+
+
+def estimate_feistel_round_amplification(
+    left: Quaternion,
+    right: Quaternion,
+    transform: Callable[[Quaternion, PhaseSnapshot], Quaternion],
+    phase: PhaseSnapshot,
+    *,
+    step_rad: float = 1e-5,
+) -> float:
+    """Estimate local gain of the complete two-register Feistel round.
+
+    The product-state distance is sqrt(angle(L0,L1)^2 + angle(R0,R1)^2).
+    Each of the six input tangent directions is perturbed independently.
+    This is a local finite-difference estimate, not a global proof.
+    """
+    left.require_unit()
+    right.require_unit()
+    step = float(step_rad)
+    if not math.isfinite(step) or step <= 0.0:
+        raise ValueError("step_rad must be finite and positive")
+
+    def apply(value: Quaternion) -> Quaternion:
+        result = transform(value, phase)
+        if not isinstance(result, Quaternion):
+            raise TypeError("Triplet transform must return Quaternion")
+        return result.require_unit()
+
+    base = feistel_round(left, right, apply)
+    gains = []
+    for register in range(2):
+        for axis in range(3):
+            tangent = [0.0, 0.0, 0.0]
+            tangent[axis] = step
+            delta = Quaternion.from_rotation_vector(tangent)
+            perturbed_left = left.multiply(delta) if register == 0 else left
+            perturbed_right = right.multiply(delta) if register == 1 else right
+            changed = feistel_round(perturbed_left, perturbed_right, apply)
+            output_distance = math.sqrt(
+                base[0].angular_distance(changed[0]) ** 2
+                + base[1].angular_distance(changed[1]) ** 2
+            )
+            gains.append(output_distance / step)
     return max(gains)
 
 
@@ -908,10 +1003,13 @@ def quaternion_pair_to_iq(
 __all__ = [
     "DriftContract", "ExecutionStep", "ExecutionTrace", "PhaseClock",
     "PhaseSnapshot", "Quaternion", "QuaternionLike", "ReturnAssessment",
+    "PairReturnAssessment",
     "ReturnStatus", "TripletInstruction", "TripletInterpreter",
     "TwoIElement", "TwoIInstruction", "TwoIExecutionStep", "TwoIExecutionTrace",
-    "TwoIInterpreter", "VibrationInnovation", "assess_return", "derive_innovation",
+    "TwoIInterpreter", "VibrationInnovation", "assess_return", "assess_pair_return",
+    "derive_innovation",
     "derive_innovation_from_feature_frame", "estimate_local_amplification",
+    "estimate_feistel_round_amplification",
     "feistel_inverse", "feistel_round",
     "quaternion_pair_to_iq", "two_i_group", "two_i_multiplication_table",
 ]
