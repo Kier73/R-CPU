@@ -471,6 +471,11 @@ class ContinuousQuaternionTests(unittest.TestCase):
             estimate_feistel_round_amplification(left, right, constant, phase),
             1.0, places=5,
         )
+        self.assertAlmostEqual(
+            estimate_feistel_round_amplification(
+                left, right, identity, phase, metric=QuaternionMetric.S3
+            ), (1.0 + math.sqrt(5.0)) / 2.0, places=5,
+        )
 
 
     def test_psa_feature_frame_enters_ground_innovation_path_with_provenance(self) -> None:
@@ -503,6 +508,9 @@ class ContinuousQuaternionTests(unittest.TestCase):
         self.assertAlmostEqual(result.uncertainty_bound_rad, expected_error, places=12)
         self.assertEqual(result.source_digest, "imu-window-digest")
         self.assertEqual(result.channel_id, 23)
+        self.assertAlmostEqual(
+            result.s3_uncertainty_bound_rad, expected_error / 2.0, places=12
+        )
         self.assertEqual(result.timestamp_ns, 1_000_000_000)
 
     def test_psa_adapter_refuses_partial_data_and_wrong_units(self) -> None:
