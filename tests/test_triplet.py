@@ -17,9 +17,11 @@ from rcpu.triplet import (
     TwoIInstruction,
     TwoIInterpreter,
     assess_return,
+    assess_pair_return,
     derive_innovation,
     derive_innovation_from_feature_frame,
     estimate_local_amplification,
+    estimate_feistel_round_amplification,
     feistel_inverse,
     feistel_round,
     quaternion_pair_to_iq,
@@ -153,6 +155,22 @@ class ContinuousQuaternionTests(unittest.TestCase):
         )
         self.assertLess(
             estimate_local_amplification(constant, state, phase), 1e-8
+        )
+
+
+    def test_full_feistel_round_amplification_includes_both_registers(self) -> None:
+        left = Quaternion.from_rotation_vector((0.1, -0.2, 0.05))
+        right = Quaternion.from_rotation_vector((-0.3, 0.12, 0.2))
+        phase = PhaseClock(0.4).snapshot(0)
+        identity = lambda q, _phase: q
+        constant = lambda _q, _phase: Quaternion.identity()
+        self.assertAlmostEqual(
+            estimate_feistel_round_amplification(left, right, identity, phase),
+            math.sqrt(2.0), places=5,
+        )
+        self.assertAlmostEqual(
+            estimate_feistel_round_amplification(left, right, constant, phase),
+            1.0, places=5,
         )
 
 
@@ -347,6 +365,24 @@ class DriftContractTests(unittest.TestCase):
         far = Quaternion.from_rotation_vector((0.0, 0.0, 0.3))
         diverged = assess_return(expected, far, self.contract)
         self.assertEqual(diverged.status, ReturnStatus.DIVERGE)
+
+    def test_pair_return_assessment_uses_product_manifold_residual(self) -> None:
+        expected = (Quaternion.identity(), Quaternion.identity())
+        received = (
+            Quaternion.from_rotation_vector((0.01, 0.0, 0.0)),
+            Quaternion.from_rotation_vector((0.0, 0.02, 0.0)),
+        )
+        contract = DriftContract(
+            max_input_error_rad=0.05, max_return_error_rad=0.03,
+            max_amplification=1.0, disturbance_bound_rad=0.0,
+            identity_tolerance_rad=1e-6, rebase_threshold_rad=0.15,
+        )
+        result = assess_pair_return(expected, received, contract)
+        self.assertEqual(result.status, ReturnStatus.ACCEPT)
+        self.assertAlmostEqual(
+            result.residual_norm_rad, math.sqrt(0.01**2 + 0.02**2), places=10
+        )
+        self.assertEqual(len(result.residual_vectors_rad), 2)
 
     def test_predicted_error_can_require_rebase_even_when_measurement_is_small(self) -> None:
         contract = DriftContract(
