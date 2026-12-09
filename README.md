@@ -85,6 +85,7 @@ The first encoder is intentionally small. It does not perform spectral analysis,
 The new `rcpu.triplet` module develops the machine as a software reference:
 
 - exact binary icosahedral group (120 unit quaternions) in `Z[phi]`, with a phase-addressed finite interpreter and exact multiplication table;
+- an exact `TwoIBranchProgram` evaluator whose Boolean-selected, non-commutative group word becomes a deliberately lossy Feistel `F` while preserving exact pair reversal;
 - continuous unit-quaternion arithmetic, S³/SO(3) log/exp and the two-complex-channel representation;
 - Feistel reversible rounds that admit arbitrary, including non-injective, deterministic transforms;
 - phase snapshots retained by both continuous and finite interpreters so reverse execution restores registers and the original phase clock;
@@ -129,7 +130,7 @@ Python 3.10 or newer; no runtime dependencies.
     python -m rcpu.triplet_demo
     python -m unittest discover -s tests -v
 
-The Tier 0 demo exercises constructive agreement, destructive cancellation and off-lattice refusal. The Triplet demo uses synthetic IMU-style data to derive an innovation, execute a serialized phase-addressed program containing a lossy instruction, and uncompute the register pair and phase clock. It is a software experiment, not a physical vibration-computation claim. The Triplet-specific test module exercises exact group closure, lossy Feistel reversal, finite and continuous phase-address replay, JSON program validation, innovation provenance and drift classification.
+The Tier 0 demo exercises constructive agreement, destructive cancellation and off-lattice refusal. The Triplet demo uses synthetic IMU-style data to derive an innovation, execute a serialized phase-addressed program containing a lossy instruction, and uncompute the register pair and phase clock. It also evaluates an exact Boolean branching word in 2I and uses it as a lossy Feistel transform. It is a software experiment, not a physical vibration-computation claim. The Triplet-specific test module exercises exact group closure, 2I branch-product order, lossy Feistel reversal, finite and continuous phase-address replay, JSON program validation, innovation provenance and drift classification.
 
 ## Repository layout
 
