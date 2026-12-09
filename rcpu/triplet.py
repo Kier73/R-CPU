@@ -633,6 +633,38 @@ def assess_pair_return(
     )
 
 
+def _largest_singular_value(matrix: Sequence[Sequence[float]]) -> float:
+    """Power-iterate the largest singular value of a small finite-difference Jacobian."""
+    rows = tuple(tuple(float(value) for value in row) for row in matrix)
+    if not rows or not rows[0] or any(len(row) != len(rows[0]) for row in rows):
+        raise ValueError("Jacobian must be a non-empty rectangular matrix")
+    columns = len(rows[0])
+
+    def multiply(vector: Sequence[float]) -> tuple[float, ...]:
+        return tuple(sum(value * vector[j] for j, value in enumerate(row)) for row in rows)
+
+    def transpose_multiply(vector: Sequence[float]) -> tuple[float, ...]:
+        return tuple(
+            sum(rows[i][j] * vector[i] for i in range(len(rows)))
+            for j in range(columns)
+        )
+
+    best = 0.0
+    # Starting from every basis vector avoids relying on one lucky initial direction.
+    for start in range(columns):
+        vector = tuple(1.0 if index == start else 0.0 for index in range(columns))
+        for _ in range(64):
+            projected = transpose_multiply(multiply(vector))
+            norm = math.sqrt(sum(value * value for value in projected))
+            if norm <= 1e-30:
+                vector = tuple(0.0 for _ in range(columns))
+                break
+            vector = tuple(value / norm for value in projected)
+        image = multiply(vector)
+        best = max(best, math.sqrt(sum(value * value for value in image)))
+    return best
+
+
 def estimate_local_amplification(
     transform: Callable[[Quaternion, PhaseSnapshot], Quaternion],
     state: Quaternion,
@@ -640,24 +672,30 @@ def estimate_local_amplification(
     *,
     step_rad: float = 1e-5,
 ) -> float:
-    """Finite-difference the maximum local gain along three tangent directions.
+    """Estimate the largest local singular value of F on the S3 tangent space.
 
-    This is a sampled estimate, not a rigorous global Lipschitz bound. It is
-    useful for comparing instruction families and setting conservative budgets.
+    Three finite-difference columns form a 3x3 local Jacobian. A small power
+    iteration estimates its largest singular value, including mixed directions.
+    This is not a rigorous global Lipschitz bound.
     """
     state.require_unit()
     step = float(step_rad)
     if not math.isfinite(step) or step <= 0.0:
         raise ValueError("step_rad must be finite and positive")
     base = transform(state, phase).require_unit()
-    gains = []
+    columns = []
     for axis in range(3):
         tangent = [0.0, 0.0, 0.0]
         tangent[axis] = step
         perturbed_state = state.multiply(Quaternion.from_rotation_vector(tangent)).normalized()
         output = transform(perturbed_state, phase).require_unit()
-        gains.append(base.angular_distance(output) / step)
-    return max(gains)
+        response = base.inverse().multiply(output).normalized().rotation_vector()
+        columns.append(tuple(component / step for component in response))
+    jacobian = tuple(
+        tuple(columns[column][row] for column in range(3))
+        for row in range(3)
+    )
+    return _largest_singular_value(jacobian)
 
 
 def estimate_feistel_round_amplification(
@@ -668,11 +706,11 @@ def estimate_feistel_round_amplification(
     *,
     step_rad: float = 1e-5,
 ) -> float:
-    """Estimate local gain of the complete two-register Feistel round.
+    """Estimate the largest local singular value of the complete Feistel round.
 
-    The product-state distance is sqrt(angle(L0,L1)^2 + angle(R0,R1)^2).
-    Each of the six input tangent directions is perturbed independently.
-    This is a local finite-difference estimate, not a global proof.
+    Six finite-difference columns form the Jacobian in the two-register tangent
+    space. The output uses the same product-manifold metric as pair residuals.
+    This is a local estimate, not a rigorous global Lipschitz bound.
     """
     left.require_unit()
     right.require_unit()
@@ -687,7 +725,7 @@ def estimate_feistel_round_amplification(
         return result.require_unit()
 
     base = feistel_round(left, right, apply)
-    gains = []
+    columns = []
     for register in range(2):
         for axis in range(3):
             tangent = [0.0, 0.0, 0.0]
@@ -696,12 +734,14 @@ def estimate_feistel_round_amplification(
             perturbed_left = left.multiply(delta) if register == 0 else left
             perturbed_right = right.multiply(delta) if register == 1 else right
             changed = feistel_round(perturbed_left, perturbed_right, apply)
-            output_distance = math.sqrt(
-                base[0].angular_distance(changed[0]) ** 2
-                + base[1].angular_distance(changed[1]) ** 2
-            )
-            gains.append(output_distance / step)
-    return max(gains)
+            left_response = base[0].inverse().multiply(changed[0]).normalized().rotation_vector()
+            right_response = base[1].inverse().multiply(changed[1]).normalized().rotation_vector()
+            columns.append(tuple(component / step for component in (*left_response, *right_response)))
+    jacobian = tuple(
+        tuple(columns[column][row] for column in range(6))
+        for row in range(6)
+    )
+    return _largest_singular_value(jacobian)
 
 
 @dataclass(frozen=True, slots=True)
