@@ -216,6 +216,18 @@ class ContinuousQuaternionTests(unittest.TestCase):
                 now_ns=1_000_000_000, allow_partial=True,
             )
 
+        low_coverage_without_flag = FeatureFrame(
+            timestamp_ns=1_000_000_000, channel_id=23, source_digest="d2",
+            feature_names=("omega_x_rad_s", "omega_y_rad_s", "omega_z_rad_s"),
+            values=(0.0, 0.0, 0.5), uncertainty=(0.0, 0.0, 0.0),
+            confidence=0.5, flags=FeatureFlag.NONE,
+        )
+        with self.assertRaises(ValueError):
+            derive_innovation_from_feature_frame(
+                Quaternion.identity(), 0, low_coverage_without_flag, descriptor,
+                Quaternion.identity(), now_ns=1_000_000_000,
+            )
+
 
 class PhaseAndInterpreterTests(unittest.TestCase):
     def setUp(self) -> None:
