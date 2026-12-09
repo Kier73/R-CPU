@@ -826,6 +826,16 @@ def _unit_tuple(values: Sequence[float], name: str, expected_length: int) -> tup
     return tuple(value / norm for value in converted)
 
 
+def _unit_quaternion_tuple(values: Sequence[float], name: str) -> tuple[float, float, float, float]:
+    if not isinstance(values, (tuple, list)) or len(values) != 4:
+        raise ValueError(f"{name} must contain exactly four numbers")
+    try:
+        quaternion = Quaternion(*(float(value) for value in values)).require_unit()
+    except (TypeError, ValueError) as exc:
+        raise ValueError(f"{name} must be a finite unit quaternion") from exc
+    return quaternion.w, quaternion.x, quaternion.y, quaternion.z
+
+
 def _json_no_duplicate_keys(pairs):
     result = {}
     for key, value in pairs:
@@ -876,18 +886,27 @@ class ProgramInstruction:
             raise ValueError(f"{opcode.value} does not accept an alternate quaternion")
 
         if self.constant is not None:
-            q = Quaternion(*self.constant).require_unit()
-            object.__setattr__(self, "constant", (q.w, q.x, q.y, q.z))
+            object.__setattr__(
+                self, "constant", _unit_quaternion_tuple(self.constant, "constant")
+            )
         if self.alternate is not None:
-            q = Quaternion(*self.alternate).require_unit()
-            object.__setattr__(self, "alternate", (q.w, q.x, q.y, q.z))
+            object.__setattr__(
+                self, "alternate", _unit_quaternion_tuple(self.alternate, "alternate")
+            )
 
         axis_needed = opcode in _PHASE_OPCODES
         if axis_needed:
             axis = _unit_tuple(self.axis, "axis", 3)
             object.__setattr__(self, "axis", axis)
-        elif tuple(self.axis) != (0.0, 0.0, 1.0) or float(self.gain_rad) != 0.0:
-            raise ValueError(f"{opcode.value} does not accept axis or gain_rad")
+        else:
+            if not isinstance(self.axis, (tuple, list)) or len(self.axis) != 3:
+                raise ValueError("axis must contain exactly three numbers")
+            axis = tuple(float(value) for value in self.axis)
+            if not all(math.isfinite(value) for value in axis):
+                raise ValueError("axis values must be finite")
+            object.__setattr__(self, "axis", axis)
+            if axis != (0.0, 0.0, 1.0) or float(self.gain_rad) != 0.0:
+                raise ValueError(f"{opcode.value} does not accept axis or gain_rad")
 
         gain = float(self.gain_rad)
         if not math.isfinite(gain):
@@ -1012,14 +1031,14 @@ class ProgramInstruction:
         contract = DriftContract(**contract_data)
         kwargs = dict(data)
         kwargs["contract"] = contract
-        if "constant" in kwargs:
-            kwargs["constant"] = tuple(kwargs["constant"])
-        if "alternate" in kwargs:
-            kwargs["alternate"] = tuple(kwargs["alternate"])
-        if "axis" in kwargs:
-            kwargs["axis"] = tuple(kwargs["axis"])
-        if "phase_window" in kwargs:
-            kwargs["phase_window"] = tuple(kwargs["phase_window"])
+        for field, expected_length in (
+            ("constant", 4), ("alternate", 4), ("axis", 3), ("phase_window", 2)
+        ):
+            if field in kwargs:
+                value = kwargs[field]
+                if not isinstance(value, (list, tuple)) or len(value) != expected_length:
+                    raise ValueError(f"{field} must be an array of length {expected_length}")
+                kwargs[field] = tuple(value)
         return cls(**kwargs)
 
 
@@ -1093,15 +1112,22 @@ class TripletProgram:
         initial_error_bound_rad: float = 0.0,
         quality_sufficient: bool = True,
     ) -> ExecutionTrace:
-        return self.compile().execute(
+        trace = self.compile().execute(
             initial_state, clock,
             initial_error_bound_rad=initial_error_bound_rad,
             quality_sufficient=quality_sufficient,
+        )
+        return ExecutionTrace(
+            trace.initial_state, trace.final_state, trace.steps, trace.status,
+            trace.initial_unwrapped_phase_rad, trace.final_unwrapped_phase_rad,
+            self.digest(),
         )
 
     def reverse(
         self, trace: ExecutionTrace, *, clock: PhaseClock | None = None
     ) -> tuple[Quaternion, Quaternion]:
+        if trace.program_digest != self.digest():
+            raise ValueError("execution trace does not belong to this program")
         expected_addresses = tuple(item.address for item in self.instructions)
         actual_addresses = tuple(step.instruction.address for step in trace.steps)
         if actual_addresses != expected_addresses[:len(actual_addresses)]:
@@ -1127,6 +1153,7 @@ class ExecutionTrace:
     status: ReturnStatus
     initial_unwrapped_phase_rad: float
     final_unwrapped_phase_rad: float
+    program_digest: str | None = None
 
 
 class TripletInterpreter:
