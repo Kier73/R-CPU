@@ -84,11 +84,11 @@ The first encoder is intentionally small. It does not perform spectral analysis,
 
 The new `rcpu.triplet` module develops the machine as a software reference:
 
-- exact binary icosahedral group (120 unit quaternions) in `Z[phi]`, with an exact multiplication table;
+- exact binary icosahedral group (120 unit quaternions) in `Z[phi]`, with a phase-addressed finite interpreter and exact multiplication table;
 - continuous unit-quaternion arithmetic, S³/SO(3) log/exp and the two-complex-channel representation;
 - Feistel reversible rounds that admit arbitrary, including non-injective, deterministic transforms;
-- phase snapshots retained by the interpreter so reverse execution uses the original instruction context;
-- ground/innovation extraction from an IMU-style geodesic prediction;
+- phase snapshots retained by both continuous and finite interpreters so reverse execution restores registers and the original phase clock;
+- ground/innovation extraction from an IMU-style geodesic prediction, including an uncertainty- and provenance-preserving adapter from PSA feature frames;
 - instruction-level drift contracts, finite-difference local amplification estimates and directional return residuals.
 
 The software inverse and a physical wavefield return are separate mechanisms. A passing software round-trip does not demonstrate physical time reversal or computation in a vibrating medium. The implementation and physical experiment contract are documented in [`docs/TRIPLET_0_1.md`](docs/TRIPLET_0_1.md).
