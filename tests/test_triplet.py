@@ -167,7 +167,7 @@ class DeclarativeProgramTests(unittest.TestCase):
 
     def test_hemisphere_select_is_explicitly_branching(self) -> None:
         positive = Quaternion.identity()
-        negative = Quaternion(0.0, 1.0, 0.0, 0.0)
+        negative = Quaternion(-0.1, math.sqrt(0.99), 0.0, 0.0)
         instruction = ProgramInstruction(
             4, QuaternionOpcode.HEMISPHERE_SELECT,
             constant=(1.0, 0.0, 0.0, 0.0),
