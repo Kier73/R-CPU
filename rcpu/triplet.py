@@ -344,9 +344,50 @@ class Quaternion:
         return q.x * scale, q.y * scale, q.z * scale
 
     def angular_distance(self, other: "Quaternion") -> float:
+        """SO(3) orientation distance; q and -q intentionally coincide."""
         relative = self.inverse().multiply(other)
         rx, ry, rz = relative.rotation_vector()
         return math.sqrt(rx*rx + ry*ry + rz*rz)
+
+    def s3_distance(self, other: "Quaternion") -> float:
+        """Geodesic distance on S3; unlike angular_distance, q and -q differ."""
+        self.require_unit()
+        other.require_unit()
+        inner = (
+            self.w * other.w + self.x * other.x
+            + self.y * other.y + self.z * other.z
+        )
+        return math.acos(min(1.0, max(-1.0, inner)))
+
+    def s3_log_vector(self) -> tuple[float, float, float]:
+        """Geodesic logarithm at identity without quotienting q and -q."""
+        q = self.normalized()
+        vector_norm = math.sqrt(q.x*q.x + q.y*q.y + q.z*q.z)
+        angle = math.atan2(vector_norm, q.w)
+        if vector_norm < 1e-15:
+            if q.w >= 0.0:
+                return (0.0, 0.0, 0.0)
+            # The antipode has no unique logarithm axis; choose +x deterministically.
+            return (math.pi, 0.0, 0.0)
+        scale = angle / vector_norm
+        return q.x * scale, q.y * scale, q.z * scale
+
+    @classmethod
+    def from_s3_tangent(cls, tangent: Sequence[float]) -> "Quaternion":
+        """Exponential map from the identity tangent space of S3 (not SO3)."""
+        if len(tangent) != 3:
+            raise ValueError("S3 tangent must have three components")
+        vector = tuple(float(value) for value in tangent)
+        if not all(math.isfinite(value) for value in vector):
+            raise ValueError("S3 tangent components must be finite")
+        angle = math.sqrt(sum(value * value for value in vector))
+        if angle < 1e-15:
+            return cls(1.0, vector[0], vector[1], vector[2]).normalized()
+        scale = math.sin(angle) / angle
+        return cls(
+            math.cos(angle), vector[0] * scale,
+            vector[1] * scale, vector[2] * scale,
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -927,7 +968,14 @@ class ProgramInstruction:
         object.__setattr__(self, "gain_rad", gain)
         if not isinstance(self.contract, DriftContract):
             raise TypeError("contract must be a DriftContract")
-        minimum_guard = math.sin(min(self.contract.max_input_error_rad, math.pi) / 2.0)
+        # A physical SO(3) angular error e moves the S3 scalar coordinate by
+        # at most the chord length 2*sin(e/4). This is the exact worst-case
+        # bound over all unit-quaternion states and perturbation axes.
+        minimum_guard = 2.0 * math.sin(self.contract.max_input_error_rad / 4.0)
+        if opcode is QuaternionOpcode.HEMISPHERE_SELECT and minimum_guard >= 1.0:
+            raise ValueError(
+                "hemisphere selection cannot be bounded for input error >= 2*pi/3"
+            )
         if self.branch_guard_abs_w is None:
             guard = minimum_guard if opcode is QuaternionOpcode.HEMISPHERE_SELECT else 0.0
         else:
