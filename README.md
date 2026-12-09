@@ -91,7 +91,8 @@ The new `rcpu.triplet` module develops the machine as a software reference:
 - ground/innovation extraction from an IMU-style geodesic prediction, including an uncertainty- and provenance-preserving adapter from PSA feature frames;
 - instruction-level drift contracts, full Feistel product-space sensitivity estimates, and two-register directional return residuals;
 - a versioned `TripletProgram` JSON operator language with canonical serialization, SHA-256 program identity, closed built-in opcodes and no dynamic code evaluation;
-- guarded hemisphere selection that defers ambiguous branch inputs without committing a partial round.
+- guarded hemisphere selection whose uncertainty-derived branch guard defers ambiguous input without committing a partial round;
+- a runnable synthetic vibration-emulation demonstration via `python -m rcpu.triplet_demo` or the `rcpu-triplet-demo` console command.
 
 A minimal program can be serialized, reloaded and replayed:
 
@@ -125,9 +126,10 @@ Python 3.10 or newer; no runtime dependencies.
 
     python -m pip install -e .
     python -m rcpu.demo
+    python -m rcpu.triplet_demo
     python -m unittest discover -s tests -v
 
-The demo exercises constructive agreement, destructive cancellation and off-lattice refusal. The Triplet-specific test module independently exercises exact group closure, lossy Feistel reversal, phase-address replay, innovation and drift classification.
+The Tier 0 demo exercises constructive agreement, destructive cancellation and off-lattice refusal. The Triplet demo uses synthetic IMU-style data to derive an innovation, execute a serialized phase-addressed program containing a lossy instruction, and uncompute the register pair and phase clock. It is a software experiment, not a physical vibration-computation claim. The Triplet-specific test module exercises exact group closure, lossy Feistel reversal, finite and continuous phase-address replay, JSON program validation, innovation provenance and drift classification.
 
 ## Repository layout
 
