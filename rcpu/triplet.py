@@ -750,20 +750,34 @@ def _largest_singular_value(matrix: Sequence[Sequence[float]]) -> float:
     return best
 
 
+def _metric_exp(vector: Sequence[float], metric: QuaternionMetric) -> Quaternion:
+    if metric is QuaternionMetric.SO3:
+        return Quaternion.from_rotation_vector(vector)
+    return Quaternion.from_s3_tangent(vector)
+
+
+def _metric_log(value: Quaternion, metric: QuaternionMetric) -> tuple[float, float, float]:
+    if metric is QuaternionMetric.SO3:
+        return value.rotation_vector()
+    return value.s3_log_vector()
+
+
 def estimate_local_amplification(
     transform: Callable[[Quaternion, PhaseSnapshot], Quaternion],
     state: Quaternion,
     phase: PhaseSnapshot,
     *,
     step_rad: float = 1e-5,
+    metric: QuaternionMetric = QuaternionMetric.SO3,
 ) -> float:
-    """Estimate the largest local singular value of F on the S3 tangent space.
+    """Estimate the largest local singular value of F in the selected metric.
 
     Three finite-difference columns form a 3x3 local Jacobian. A small power
     iteration estimates its largest singular value, including mixed directions.
     This is not a rigorous global Lipschitz bound.
     """
     state.require_unit()
+    metric = QuaternionMetric(metric)
     step = float(step_rad)
     if not math.isfinite(step) or step <= 0.0:
         raise ValueError("step_rad must be finite and positive")
@@ -772,9 +786,9 @@ def estimate_local_amplification(
     for axis in range(3):
         tangent = [0.0, 0.0, 0.0]
         tangent[axis] = step
-        perturbed_state = state.multiply(Quaternion.from_rotation_vector(tangent)).normalized()
+        perturbed_state = state.multiply(_metric_exp(tangent, metric)).normalized()
         output = transform(perturbed_state, phase).require_unit()
-        response = base.inverse().multiply(output).normalized().rotation_vector()
+        response = _metric_log(base.inverse().multiply(output).normalized(), metric)
         columns.append(tuple(component / step for component in response))
     jacobian = tuple(
         tuple(columns[column][row] for column in range(3))
@@ -790,6 +804,7 @@ def estimate_feistel_round_amplification(
     phase: PhaseSnapshot,
     *,
     step_rad: float = 1e-5,
+    metric: QuaternionMetric = QuaternionMetric.SO3,
 ) -> float:
     """Estimate the largest local singular value of the complete Feistel round.
 
@@ -799,6 +814,7 @@ def estimate_feistel_round_amplification(
     """
     left.require_unit()
     right.require_unit()
+    metric = QuaternionMetric(metric)
     step = float(step_rad)
     if not math.isfinite(step) or step <= 0.0:
         raise ValueError("step_rad must be finite and positive")
@@ -815,12 +831,16 @@ def estimate_feistel_round_amplification(
         for axis in range(3):
             tangent = [0.0, 0.0, 0.0]
             tangent[axis] = step
-            delta = Quaternion.from_rotation_vector(tangent)
+            delta = _metric_exp(tangent, metric)
             perturbed_left = left.multiply(delta) if register == 0 else left
             perturbed_right = right.multiply(delta) if register == 1 else right
             changed = feistel_round(perturbed_left, perturbed_right, apply)
-            left_response = base[0].inverse().multiply(changed[0]).normalized().rotation_vector()
-            right_response = base[1].inverse().multiply(changed[1]).normalized().rotation_vector()
+            left_response = _metric_log(
+                base[0].inverse().multiply(changed[0]).normalized(), metric
+            )
+            right_response = _metric_log(
+                base[1].inverse().multiply(changed[1]).normalized(), metric
+            )
             columns.append(tuple(component / step for component in (*left_response, *right_response)))
     jacobian = tuple(
         tuple(columns[column][row] for column in range(6))
@@ -1716,7 +1736,7 @@ __all__ = [
     "PairReturnAssessment",
     "ReturnStatus", "TripletInstruction", "TripletInterpreter",
     "TwoIElement", "TwoIInstruction", "TwoIExecutionStep", "TwoIExecutionTrace",
-    "TwoIInterpreter", "TwoIBranchInstruction", "TwoIBranchEvaluation",
+    "TwoIInterpreter", "QuaternionMetric", "TwoIBranchInstruction", "TwoIBranchEvaluation",
     "TwoIBranchExecutionTrace", "TwoIBranchProgram", "QuaternionOpcode",
     "ProgramInstruction", "TripletProgram", "BranchAmbiguityError",
     "VibrationInnovation", "assess_return", "assess_pair_return",
