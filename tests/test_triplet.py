@@ -4,6 +4,8 @@ import math
 import random
 import unittest
 
+from rcpu.psa import ChannelDescriptor, FeatureFlag, FeatureFrame
+
 from rcpu.triplet import (
     DriftContract,
     PhaseClock,
@@ -12,8 +14,11 @@ from rcpu.triplet import (
     TripletInstruction,
     TripletInterpreter,
     TwoIElement,
+    TwoIInstruction,
+    TwoIInterpreter,
     assess_return,
     derive_innovation,
+    derive_innovation_from_feature_frame,
     estimate_local_amplification,
     feistel_inverse,
     feistel_round,
@@ -61,6 +66,30 @@ class BinaryIcosahedralTests(unittest.TestCase):
             encrypted = feistel_round(*original, constant_map)
             recovered = feistel_inverse(*encrypted, constant_map)
             self.assertEqual(recovered, original)
+
+
+    def test_phase_addressed_2i_interpreter_uncomputes_registers_and_clock(self) -> None:
+        group = two_i_group()
+
+        def phase_map(value: TwoIElement, phase):
+            # Deliberately many-to-one: ignore value and select by retained address.
+            return group[(phase.program_counter + phase.epoch * 7) % 120]
+
+        instructions = (
+            TwoIInstruction(5, phase_map, phase_advance_rad=0.4, label="phase-map-a"),
+            TwoIInstruction(6, phase_map, phase_advance_rad=0.7, label="phase-map-b"),
+        )
+        interpreter = TwoIInterpreter(instructions)
+        initial = (group[17], group[91])
+        clock = PhaseClock(6.0)
+        trace = interpreter.execute(initial, clock)
+        self.assertEqual(trace.status, ReturnStatus.ACCEPT)
+        self.assertEqual(len(trace.steps), 2)
+        self.assertEqual(trace.steps[0].phase.program_counter, 5)
+        self.assertEqual(trace.steps[1].phase.program_counter, 6)
+        recovered = interpreter.reverse(trace, clock=clock)
+        self.assertEqual(recovered, initial)
+        self.assertAlmostEqual(clock.unwrapped_phase_rad, 6.0, places=12)
 
 
 class ContinuousQuaternionTests(unittest.TestCase):
@@ -127,6 +156,67 @@ class ContinuousQuaternionTests(unittest.TestCase):
         )
 
 
+    def test_psa_feature_frame_enters_ground_innovation_path_with_provenance(self) -> None:
+        descriptor = ChannelDescriptor(
+            channel_id=23, source_kind="imu", unit="rad/s",
+            nominal_rate_hz=100.0, max_age_ns=2_000_000_000,
+            calibration_id="imu-cal-v1",
+        )
+        expected = Quaternion.from_rotation_vector((0.0, 0.0, 0.5))
+        observed = expected.multiply(
+            Quaternion.from_rotation_vector((0.01, -0.004, 0.002))
+        )
+        frame = FeatureFrame(
+            timestamp_ns=1_000_000_000,
+            channel_id=23,
+            source_digest="imu-window-digest",
+            feature_names=("omega_x_rad_s", "omega_y_rad_s", "omega_z_rad_s"),
+            values=(0.0, 0.0, 0.5),
+            uncertainty=(0.001, 0.001, 0.002),
+            confidence=1.0,
+        )
+        result = derive_innovation_from_feature_frame(
+            Quaternion.identity(), 0, frame, descriptor, observed,
+            now_ns=1_000_000_000,
+            orientation_uncertainty_bound_rad=0.0005,
+        )
+        self.assertAlmostEqual(result.rotation_vector_rad[0], 0.01, places=10)
+        self.assertAlmostEqual(result.rotation_vector_rad[1], -0.004, places=10)
+        expected_error = math.sqrt(0.001**2 + 0.001**2 + 0.002**2) + 0.0005
+        self.assertAlmostEqual(result.uncertainty_bound_rad, expected_error, places=12)
+        self.assertEqual(result.source_digest, "imu-window-digest")
+        self.assertEqual(result.channel_id, 23)
+        self.assertEqual(result.timestamp_ns, 1_000_000_000)
+
+    def test_psa_adapter_refuses_partial_data_and_wrong_units(self) -> None:
+        descriptor = ChannelDescriptor(
+            channel_id=23, source_kind="imu", unit="rad/s",
+            nominal_rate_hz=100.0, max_age_ns=2_000_000_000,
+            calibration_id="imu-cal-v1",
+        )
+        partial = FeatureFrame(
+            timestamp_ns=1_000_000_000, channel_id=23, source_digest="d",
+            feature_names=("omega_x_rad_s", "omega_y_rad_s", "omega_z_rad_s"),
+            values=(0.0, 0.0, 0.5), uncertainty=(0.0, 0.0, 0.0),
+            confidence=2/3, flags=FeatureFlag.MISSING_SAMPLES,
+        )
+        with self.assertRaises(ValueError):
+            derive_innovation_from_feature_frame(
+                Quaternion.identity(), 0, partial, descriptor, Quaternion.identity(),
+                now_ns=1_000_000_000,
+            )
+        wrong_units = ChannelDescriptor(
+            channel_id=23, source_kind="imu", unit="deg/s",
+            nominal_rate_hz=100.0, max_age_ns=2_000_000_000,
+            calibration_id="imu-cal-v1",
+        )
+        with self.assertRaises(ValueError):
+            derive_innovation_from_feature_frame(
+                Quaternion.identity(), 0, partial, wrong_units, Quaternion.identity(),
+                now_ns=1_000_000_000, allow_partial=True,
+            )
+
+
 class PhaseAndInterpreterTests(unittest.TestCase):
     def setUp(self) -> None:
         self.contract = DriftContract(
@@ -160,7 +250,8 @@ class PhaseAndInterpreterTests(unittest.TestCase):
         self.assertEqual(len(trace.steps), 3)
         self.assertEqual(trace.steps[0].phase.epoch, 0)
         self.assertEqual(trace.steps[1].phase.epoch, 1)
-        restored = interpreter.reverse(trace)
+        restored = interpreter.reverse(trace, clock=clock)
+        self.assertAlmostEqual(clock.unwrapped_phase_rad, 5.9, places=12)
         self.assertLess(restored[0].angular_distance(initial[0]), 1e-11)
         self.assertLess(restored[1].angular_distance(initial[1]), 1e-11)
 
