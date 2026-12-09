@@ -52,7 +52,7 @@ class BinaryIcosahedralTests(unittest.TestCase):
             self.assertEqual(left.multiply(identity), left)
             self.assertEqual(identity.multiply(left), left)
             self.assertEqual(left.multiply(left.inverse()), identity)
-            self.assertEqual(left.multiply(left.inverse()), identity)
+            self.assertEqual(left.inverse().multiply(left), identity)
             for j, right in enumerate(group):
                 self.assertEqual(left.multiply(right).index, table[i][j])
 
@@ -193,9 +193,30 @@ class DeclarativeProgramTests(unittest.TestCase):
             constant=(1.0, 0.0, 0.0, 0.0),
             alternate=(0.0, 1.0, 0.0, 0.0),
         )
+        self.assertAlmostEqual(
+            instruction.branch_guard_abs_w, math.sin(0.05 / 2.0), places=12
+        )
         phase = PhaseClock(0.0).snapshot(4)
         self.assertEqual(instruction.apply(positive, phase), positive)
         self.assertEqual(instruction.apply(negative, phase), negative)
+
+    def test_explicit_branch_guard_cannot_understate_contract_uncertainty(self) -> None:
+        contract = DriftContract(
+            max_input_error_rad=0.2,
+            max_return_error_rad=0.02,
+            max_amplification=1.0,
+            disturbance_bound_rad=0.0,
+            identity_tolerance_rad=1e-6,
+            rebase_threshold_rad=0.15,
+        )
+        with self.assertRaises(ValueError):
+            ProgramInstruction(
+                0, QuaternionOpcode.HEMISPHERE_SELECT,
+                constant=(1.0, 0.0, 0.0, 0.0),
+                alternate=(0.0, 1.0, 0.0, 0.0),
+                branch_guard_abs_w=0.01,
+                contract=contract,
+            )
 
     def test_parser_rejects_unknown_opcodes_fields_duplicate_keys_and_invalid_units(self) -> None:
         with self.assertRaises(ValueError):
