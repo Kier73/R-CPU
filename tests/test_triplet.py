@@ -14,6 +14,7 @@ from rcpu.triplet import (
     TripletInstruction,
     TripletInterpreter,
     TripletProgram,
+    BranchAmbiguityError,
     ProgramInstruction,
     QuaternionOpcode,
     TwoIElement,
@@ -164,6 +165,25 @@ class DeclarativeProgramTests(unittest.TestCase):
         trace = program.execute(state, PhaseClock(0.0))
         with self.assertRaises(ValueError):
             changed.reverse(trace)
+
+    def test_hemisphere_branch_guard_defers_without_partial_commit(self) -> None:
+        instruction = ProgramInstruction(
+            0, QuaternionOpcode.HEMISPHERE_SELECT,
+            constant=(1.0, 0.0, 0.0, 0.0),
+            alternate=(0.0, 1.0, 0.0, 0.0),
+            branch_guard_abs_w=0.1,
+        )
+        program = TripletProgram((instruction,))
+        initial = (
+            Quaternion.identity(),
+            Quaternion(0.05, math.sqrt(1.0 - 0.05**2), 0.0, 0.0),
+        )
+        clock = PhaseClock(0.75)
+        trace = program.execute(initial, clock)
+        self.assertEqual(trace.status, ReturnStatus.DEFER)
+        self.assertEqual(trace.steps, ())
+        self.assertEqual(trace.final_state, initial)
+        self.assertAlmostEqual(clock.unwrapped_phase_rad, 0.75, places=12)
 
     def test_hemisphere_select_is_explicitly_branching(self) -> None:
         positive = Quaternion.identity()
