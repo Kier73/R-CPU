@@ -807,6 +807,10 @@ class QuaternionOpcode(str, Enum):
 _PROGRAM_VERSION = "triplet-0.1"
 _MAX_PROGRAM_BYTES = 1_000_000
 _MAX_PROGRAM_INSTRUCTIONS = 4096
+class BranchAmbiguityError(ValueError):
+    """A discrete instruction boundary is too close for reliable selection."""
+
+
 _PHASE_OPCODES = frozenset({
     QuaternionOpcode.PHASE_LEFT,
     QuaternionOpcode.PHASE_RIGHT,
@@ -855,6 +859,7 @@ class ProgramInstruction:
     alternate: tuple[float, float, float, float] | None = None
     axis: tuple[float, float, float] = (0.0, 0.0, 1.0)
     gain_rad: float = 0.0
+    branch_guard_abs_w: float = 0.0
     contract: DriftContract = DriftContract()
     phase_advance_rad: float = 0.0
     phase_window: tuple[float, float] | None = None
@@ -912,6 +917,13 @@ class ProgramInstruction:
         if not math.isfinite(gain):
             raise ValueError("gain_rad must be finite")
         object.__setattr__(self, "gain_rad", gain)
+        guard = float(self.branch_guard_abs_w)
+        if not math.isfinite(guard) or not 0.0 <= guard < 1.0:
+            raise ValueError("branch_guard_abs_w must be finite and in [0, 1)")
+        if opcode is not QuaternionOpcode.HEMISPHERE_SELECT and guard != 0.0:
+            raise ValueError(f"{opcode.value} does not accept branch_guard_abs_w")
+        object.__setattr__(self, "branch_guard_abs_w", guard)
+
         if not isinstance(self.contract, DriftContract):
             raise TypeError("contract must be a DriftContract")
 
@@ -970,6 +982,10 @@ class ProgramInstruction:
             )
             return value.multiply(scalar_rotation).normalized()
         if opcode is QuaternionOpcode.HEMISPHERE_SELECT:
+            if abs(value.w) <= self.branch_guard_abs_w and self.branch_guard_abs_w > 0.0:
+                raise BranchAmbiguityError(
+                    "hemisphere branch is inside its declared guard region"
+                )
             selected = self.constant if value.w >= 0.0 else self.alternate
             return Quaternion(*selected)  # type: ignore[arg-type]
         raise AssertionError("unreachable Triplet opcode")
@@ -991,6 +1007,7 @@ class ProgramInstruction:
             "opcode": self.opcode.value,
             "axis": list(self.axis),
             "gain_rad": self.gain_rad,
+            "branch_guard_abs_w": self.branch_guard_abs_w,
             "phase_advance_rad": self.phase_advance_rad,
             "contract": {
                 name: getattr(self.contract, name)
@@ -1012,7 +1029,8 @@ class ProgramInstruction:
             raise ValueError("each program instruction must be a JSON object")
         allowed = {
             "address", "opcode", "constant", "alternate", "axis", "gain_rad",
-            "contract", "phase_advance_rad", "phase_window", "label",
+            "branch_guard_abs_w", "contract", "phase_advance_rad", "phase_window",
+            "label",
         }
         unknown = set(data) - allowed
         if unknown:
@@ -1209,7 +1227,12 @@ class TripletInterpreter:
                     raise TypeError("Triplet transform must return Quaternion")
                 return result.require_unit()
 
-            left, right = feistel_round(left, right, apply)
+            try:
+                next_state = feistel_round(left, right, apply)
+            except BranchAmbiguityError:
+                status = ReturnStatus.DEFER
+                break
+            left, right = next_state
             error = predicted
             steps.append(ExecutionStep(
                 instruction, phase, before, (left, right), input_error, predicted
@@ -1398,6 +1421,7 @@ __all__ = [
     "ReturnStatus", "TripletInstruction", "TripletInterpreter",
     "TwoIElement", "TwoIInstruction", "TwoIExecutionStep", "TwoIExecutionTrace",
     "TwoIInterpreter", "QuaternionOpcode", "ProgramInstruction", "TripletProgram",
+    "BranchAmbiguityError",
     "VibrationInnovation", "assess_return", "assess_pair_return",
     "derive_innovation",
     "derive_innovation_from_feature_frame", "estimate_local_amplification",
