@@ -1591,7 +1591,10 @@ class TwoIBranchProgram:
         ):
             raise TypeError("2I Feistel state must contain exactly two TwoIElement registers")
         evaluation = self.evaluate(input_bits)
-        transform = lambda value: value.multiply(evaluation.group_word)
+        # F is deliberately constant with respect to the right register.
+        # The group-word result is input-dependent, but lossy as F(q)=word.
+        # Feistel's retained register pair still makes the complete round bijective.
+        transform = lambda _value: evaluation.group_word
         final_state = feistel_round(*initial_state, transform)
         return TwoIBranchExecutionTrace(initial_state, final_state, evaluation)
 
@@ -1605,7 +1608,7 @@ class TwoIBranchProgram:
         verified = self.evaluate(trace.evaluation.input_bits)
         if verified != trace.evaluation:
             raise ValueError("2I branch trace input/evaluation record is inconsistent")
-        transform = lambda value: value.multiply(verified.group_word)
+        transform = lambda _value: verified.group_word
         return feistel_inverse(*trace.final_state, transform)
 
 
