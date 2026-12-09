@@ -13,6 +13,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import Enum
+import hashlib
+import json
 from functools import lru_cache
 from itertools import permutations, product
 import math
@@ -787,6 +789,326 @@ class TripletInstruction:
         return phase_rad >= start or phase_rad <= end
 
 
+class QuaternionOpcode(str, Enum):
+    """Closed set of built-in operators accepted by TripletProgram bytecode."""
+
+    IDENTITY = "IDENTITY"
+    COLLAPSE = "COLLAPSE"
+    CONSTANT = "CONSTANT"
+    CONJUGATE = "CONJUGATE"
+    LEFT_MULTIPLY = "LEFT_MULTIPLY"
+    RIGHT_MULTIPLY = "RIGHT_MULTIPLY"
+    PHASE_LEFT = "PHASE_LEFT"
+    PHASE_RIGHT = "PHASE_RIGHT"
+    SCALAR_PHASE = "SCALAR_PHASE"
+    HEMISPHERE_SELECT = "HEMISPHERE_SELECT"
+
+
+_PROGRAM_VERSION = "triplet-0.1"
+_MAX_PROGRAM_BYTES = 1_000_000
+_MAX_PROGRAM_INSTRUCTIONS = 4096
+_PHASE_OPCODES = frozenset({
+    QuaternionOpcode.PHASE_LEFT,
+    QuaternionOpcode.PHASE_RIGHT,
+    QuaternionOpcode.SCALAR_PHASE,
+})
+
+
+def _unit_tuple(values: Sequence[float], name: str, expected_length: int) -> tuple[float, ...]:
+    if not isinstance(values, (tuple, list)) or len(values) != expected_length:
+        raise ValueError(f"{name} must contain exactly {expected_length} numbers")
+    converted = tuple(float(value) for value in values)
+    if not all(math.isfinite(value) for value in converted):
+        raise ValueError(f"{name} values must be finite")
+    norm = math.sqrt(sum(value * value for value in converted))
+    if norm <= 1e-15:
+        raise ValueError(f"{name} cannot be the zero vector")
+    return tuple(value / norm for value in converted)
+
+
+def _json_no_duplicate_keys(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError(f"duplicate JSON key: {key}")
+        result[key] = value
+    return result
+
+
+@dataclass(frozen=True, slots=True)
+class ProgramInstruction:
+    """Declarative, serializable instruction; no embedded executable code."""
+
+    address: int
+    opcode: QuaternionOpcode
+    constant: tuple[float, float, float, float] | None = None
+    alternate: tuple[float, float, float, float] | None = None
+    axis: tuple[float, float, float] = (0.0, 0.0, 1.0)
+    gain_rad: float = 0.0
+    contract: DriftContract = DriftContract()
+    phase_advance_rad: float = 0.0
+    phase_window: tuple[float, float] | None = None
+    label: str = "instruction"
+
+    def __post_init__(self) -> None:
+        if type(self.address) is not int or self.address < 0:
+            raise ValueError("instruction address must be a non-negative integer")
+        try:
+            opcode = QuaternionOpcode(self.opcode)
+        except (TypeError, ValueError) as exc:
+            raise ValueError(f"unknown Triplet opcode: {self.opcode!r}") from exc
+        object.__setattr__(self, "opcode", opcode)
+
+        needs_constant = opcode in {
+            QuaternionOpcode.CONSTANT,
+            QuaternionOpcode.LEFT_MULTIPLY,
+            QuaternionOpcode.RIGHT_MULTIPLY,
+            QuaternionOpcode.HEMISPHERE_SELECT,
+        }
+        needs_alternate = opcode is QuaternionOpcode.HEMISPHERE_SELECT
+        if needs_constant and self.constant is None:
+            raise ValueError(f"{opcode.value} requires a unit quaternion constant")
+        if not needs_constant and self.constant is not None:
+            raise ValueError(f"{opcode.value} does not accept a constant")
+        if needs_alternate and self.alternate is None:
+            raise ValueError("HEMISPHERE_SELECT requires an alternate quaternion")
+        if not needs_alternate and self.alternate is not None:
+            raise ValueError(f"{opcode.value} does not accept an alternate quaternion")
+
+        if self.constant is not None:
+            q = Quaternion(*self.constant).require_unit()
+            object.__setattr__(self, "constant", (q.w, q.x, q.y, q.z))
+        if self.alternate is not None:
+            q = Quaternion(*self.alternate).require_unit()
+            object.__setattr__(self, "alternate", (q.w, q.x, q.y, q.z))
+
+        axis_needed = opcode in _PHASE_OPCODES
+        if axis_needed:
+            axis = _unit_tuple(self.axis, "axis", 3)
+            object.__setattr__(self, "axis", axis)
+        elif tuple(self.axis) != (0.0, 0.0, 1.0) or float(self.gain_rad) != 0.0:
+            raise ValueError(f"{opcode.value} does not accept axis or gain_rad")
+
+        gain = float(self.gain_rad)
+        if not math.isfinite(gain):
+            raise ValueError("gain_rad must be finite")
+        object.__setattr__(self, "gain_rad", gain)
+        if not isinstance(self.contract, DriftContract):
+            raise TypeError("contract must be a DriftContract")
+
+        advance = float(self.phase_advance_rad)
+        if not math.isfinite(advance) or advance < 0.0:
+            raise ValueError("phase_advance_rad must be finite and non-negative")
+        object.__setattr__(self, "phase_advance_rad", advance)
+        if not isinstance(self.label, str) or not self.label:
+            raise ValueError("label must be a non-empty string")
+
+        if self.phase_window is not None:
+            if not isinstance(self.phase_window, (tuple, list)) or len(self.phase_window) != 2:
+                raise ValueError("phase_window must contain start and end")
+            start, end = (float(value) for value in self.phase_window)
+            if not all(math.isfinite(value) and 0.0 <= value < _TAU for value in (start, end)):
+                raise ValueError("phase window endpoints must be in [0, 2*pi)")
+            object.__setattr__(self, "phase_window", (start, end))
+
+    def accepts_phase(self, phase_rad: float) -> bool:
+        if self.phase_window is None:
+            return True
+        start, end = self.phase_window
+        if start <= end:
+            return start <= phase_rad <= end
+        return phase_rad >= start or phase_rad <= end
+
+    def apply(self, value: Quaternion, phase: PhaseSnapshot) -> Quaternion:
+        """Apply this built-in F; every opcode returns a unit quaternion."""
+        value.require_unit()
+        opcode = self.opcode
+        if opcode is QuaternionOpcode.IDENTITY:
+            return value
+        if opcode is QuaternionOpcode.COLLAPSE:
+            return Quaternion.identity()
+        if opcode is QuaternionOpcode.CONSTANT:
+            return Quaternion(*self.constant)  # type: ignore[arg-type]
+        if opcode is QuaternionOpcode.CONJUGATE:
+            return value.conjugate()
+        if opcode is QuaternionOpcode.LEFT_MULTIPLY:
+            return Quaternion(*self.constant).multiply(value)  # type: ignore[arg-type]
+        if opcode is QuaternionOpcode.RIGHT_MULTIPLY:
+            return value.multiply(Quaternion(*self.constant))  # type: ignore[arg-type]
+        if opcode in _PHASE_OPCODES:
+            unwrapped_phase = phase.epoch * _TAU + phase.phase_rad
+            if not math.isfinite(unwrapped_phase):
+                raise OverflowError("unwrapped instruction phase exceeded finite range")
+            rotation = Quaternion.from_rotation_vector(
+                tuple(component * self.gain_rad * unwrapped_phase for component in self.axis)
+            )
+            if opcode is QuaternionOpcode.PHASE_LEFT:
+                return rotation.multiply(value).normalized()
+            if opcode is QuaternionOpcode.PHASE_RIGHT:
+                return value.multiply(rotation).normalized()
+            scalar_rotation = Quaternion.from_rotation_vector(
+                tuple(component * self.gain_rad * value.w for component in self.axis)
+            )
+            return value.multiply(scalar_rotation).normalized()
+        if opcode is QuaternionOpcode.HEMISPHERE_SELECT:
+            selected = self.constant if value.w >= 0.0 else self.alternate
+            return Quaternion(*selected)  # type: ignore[arg-type]
+        raise AssertionError("unreachable Triplet opcode")
+
+    def compile(self) -> TripletInstruction:
+        """Compile to the callable reference interpreter with immutable context."""
+        return TripletInstruction(
+            address=self.address,
+            transform=lambda value, phase: self.apply(value, phase),
+            contract=self.contract,
+            phase_advance_rad=self.phase_advance_rad,
+            phase_window=self.phase_window,
+            label=self.label,
+        )
+
+    def to_dict(self) -> dict:
+        data = {
+            "address": self.address,
+            "opcode": self.opcode.value,
+            "axis": list(self.axis),
+            "gain_rad": self.gain_rad,
+            "phase_advance_rad": self.phase_advance_rad,
+            "contract": {
+                name: getattr(self.contract, name)
+                for name in DriftContract.__dataclass_fields__
+            },
+            "label": self.label,
+        }
+        if self.constant is not None:
+            data["constant"] = list(self.constant)
+        if self.alternate is not None:
+            data["alternate"] = list(self.alternate)
+        if self.phase_window is not None:
+            data["phase_window"] = list(self.phase_window)
+        return data
+
+    @classmethod
+    def from_dict(cls, data: dict) -> "ProgramInstruction":
+        if not isinstance(data, dict):
+            raise ValueError("each program instruction must be a JSON object")
+        allowed = {
+            "address", "opcode", "constant", "alternate", "axis", "gain_rad",
+            "contract", "phase_advance_rad", "phase_window", "label",
+        }
+        unknown = set(data) - allowed
+        if unknown:
+            raise ValueError(f"unknown instruction fields: {sorted(unknown)}")
+        required = {"address", "opcode"}
+        missing = required - set(data)
+        if missing:
+            raise ValueError(f"missing instruction fields: {sorted(missing)}")
+        contract_data = data.get("contract", {})
+        if not isinstance(contract_data, dict):
+            raise ValueError("contract must be a JSON object")
+        contract_fields = set(DriftContract.__dataclass_fields__)
+        extra_contract = set(contract_data) - contract_fields
+        if extra_contract:
+            raise ValueError(f"unknown drift-contract fields: {sorted(extra_contract)}")
+        contract = DriftContract(**contract_data)
+        kwargs = dict(data)
+        kwargs["contract"] = contract
+        if "constant" in kwargs:
+            kwargs["constant"] = tuple(kwargs["constant"])
+        if "alternate" in kwargs:
+            kwargs["alternate"] = tuple(kwargs["alternate"])
+        if "axis" in kwargs:
+            kwargs["axis"] = tuple(kwargs["axis"])
+        if "phase_window" in kwargs:
+            kwargs["phase_window"] = tuple(kwargs["phase_window"])
+        return cls(**kwargs)
+
+
+@dataclass(frozen=True, slots=True)
+class TripletProgram:
+    """Versioned deterministic JSON program for the continuous Triplet backend."""
+
+    instructions: tuple[ProgramInstruction, ...]
+    version: str = _PROGRAM_VERSION
+
+    def __post_init__(self) -> None:
+        instructions = tuple(self.instructions)
+        if len(instructions) > _MAX_PROGRAM_INSTRUCTIONS:
+            raise ValueError(f"program exceeds {_MAX_PROGRAM_INSTRUCTIONS} instructions")
+        if any(not isinstance(item, ProgramInstruction) for item in instructions):
+            raise TypeError("instructions must contain ProgramInstruction values")
+        addresses = [item.address for item in instructions]
+        if len(addresses) != len(set(addresses)):
+            raise ValueError("program instruction addresses must be unique")
+        if self.version != _PROGRAM_VERSION:
+            raise ValueError(f"unsupported Triplet program version: {self.version!r}")
+        object.__setattr__(self, "instructions", instructions)
+
+    def to_dict(self) -> dict:
+        return {
+            "version": self.version,
+            "instructions": [instruction.to_dict() for instruction in self.instructions],
+        }
+
+    def to_json(self) -> str:
+        """Canonical JSON representation suitable for hashing and replay."""
+        return json.dumps(
+            self.to_dict(), sort_keys=True, separators=(",", ":"),
+            ensure_ascii=False, allow_nan=False,
+        )
+
+    def digest(self) -> str:
+        return hashlib.sha256(self.to_json().encode("utf-8")).hexdigest()
+
+    @classmethod
+    def from_json(cls, source: str) -> "TripletProgram":
+        if not isinstance(source, str):
+            raise TypeError("program source must be a string")
+        if len(source.encode("utf-8")) > _MAX_PROGRAM_BYTES:
+            raise ValueError("program JSON exceeds the size limit")
+        try:
+            data = json.loads(source, object_pairs_hook=_json_no_duplicate_keys)
+        except (json.JSONDecodeError, UnicodeError) as exc:
+            raise ValueError("invalid Triplet program JSON") from exc
+        if not isinstance(data, dict):
+            raise ValueError("Triplet program must be a JSON object")
+        unknown = set(data) - {"version", "instructions"}
+        if unknown:
+            raise ValueError(f"unknown program fields: {sorted(unknown)}")
+        if data.get("version") != _PROGRAM_VERSION:
+            raise ValueError(f"unsupported Triplet program version: {data.get('version')!r}")
+        instructions_data = data.get("instructions")
+        if not isinstance(instructions_data, list):
+            raise ValueError("program instructions must be a JSON array")
+        instructions = tuple(ProgramInstruction.from_dict(item) for item in instructions_data)
+        return cls(instructions=instructions, version=data["version"])
+
+    def compile(self) -> TripletInterpreter:
+        return TripletInterpreter(tuple(item.compile() for item in self.instructions))
+
+    def execute(
+        self,
+        initial_state: tuple[Quaternion, Quaternion],
+        clock: PhaseClock,
+        *,
+        initial_error_bound_rad: float = 0.0,
+        quality_sufficient: bool = True,
+    ) -> ExecutionTrace:
+        return self.compile().execute(
+            initial_state, clock,
+            initial_error_bound_rad=initial_error_bound_rad,
+            quality_sufficient=quality_sufficient,
+        )
+
+    def reverse(
+        self, trace: ExecutionTrace, *, clock: PhaseClock | None = None
+    ) -> tuple[Quaternion, Quaternion]:
+        expected_addresses = tuple(item.address for item in self.instructions)
+        actual_addresses = tuple(step.instruction.address for step in trace.steps)
+        if actual_addresses != expected_addresses[:len(actual_addresses)]:
+            raise ValueError("execution trace does not belong to this program prefix")
+        return TripletInterpreter.reverse(trace, clock=clock)
+
+
 @dataclass(frozen=True, slots=True)
 class ExecutionStep:
     instruction: TripletInstruction
@@ -1048,7 +1370,8 @@ __all__ = [
     "PairReturnAssessment",
     "ReturnStatus", "TripletInstruction", "TripletInterpreter",
     "TwoIElement", "TwoIInstruction", "TwoIExecutionStep", "TwoIExecutionTrace",
-    "TwoIInterpreter", "VibrationInnovation", "assess_return", "assess_pair_return",
+    "TwoIInterpreter", "QuaternionOpcode", "ProgramInstruction", "TripletProgram",
+    "VibrationInnovation", "assess_return", "assess_pair_return",
     "derive_innovation",
     "derive_innovation_from_feature_frame", "estimate_local_amplification",
     "estimate_feistel_round_amplification",
