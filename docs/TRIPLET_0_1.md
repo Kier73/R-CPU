@@ -117,7 +117,7 @@ The current function uses a body-frame **right increment** convention. Sensors u
 
 derive_innovation_from_feature_frame() bridges a PSA FeatureFrame into this path. It requires calibrated angular-rate features in rad/s, validates channel freshness and missing-data policy, propagates per-axis rate uncertainty over the actual elapsed time, and retains frame digest, channel and timestamp provenance. Additional attitude uncertainty from the previous and observed orientations must be supplied by the caller.
 
-The expected feature names are omega_x_rad_s, omega_y_rad_s and omega_z_rad_s. Callers can provide a different explicit three-name tuple. Because an IMU supplies SO(3) orientation rather than a signed spinor lift, derive_innovation() canonicalizes the local residual so q and -q encodings yield the same innovation. Direct IQ-to-quaternion ingestion remains able to preserve a signed S3 state.
+The expected feature names are omega_x_rad_s, omega_y_rad_s and omega_z_rad_s. Callers can provide a different explicit three-name tuple. Because an IMU supplies SO(3) orientation rather than a signed spinor lift, derive_innovation() canonicalizes the local residual so q and -q encodings yield the same innovation. VibrationInnovation.uncertainty_bound_rad is an SO3 angle; s3_uncertainty_bound_rad exposes the half-angle bound for the canonical S3 lift. Direct IQ-to-quaternion ingestion remains able to preserve a signed S3 state.
 
 ## 6. Two complex channels
 
@@ -171,7 +171,7 @@ The current built-in F operators are:
 | SCALAR_PHASE | Right-multiply a rotation whose angle is gain times the input quaternion's scalar coordinate |
 | HEMISPHERE_SELECT | Select one of two constants according to the sign of the input scalar coordinate |
 
-HEMISPHERE_SELECT is deliberately discontinuous at w=0. Its branch_guard_abs_w defaults to the scalar-coordinate uncertainty implied by max_input_error_rad. For SO3 angular uncertainty e, the exact worst-case scalar-coordinate shift is 2*sin(e/4); for S3 geodesic uncertainty it is 2*sin(e/2). A caller may declare a larger guard, but not a smaller one. If the input falls inside that guard, execution returns DEFER without committing that round or advancing its phase clock. The guard is expressed in quaternion scalar-coordinate units, not radians.
+HEMISPHERE_SELECT is deliberately discontinuous at w=0 and requires an S3 DriftContract because it is sign-sensitive. Its branch_guard_abs_w defaults to the scalar-coordinate uncertainty implied by max_input_error_rad; for S3 geodesic uncertainty e, the exact worst-case scalar-coordinate shift is 2*sin(e/2). A caller may declare a larger guard, but not a smaller one. If the input falls inside that guard, execution returns DEFER without committing that round or advancing its phase clock. The guard is expressed in quaternion scalar-coordinate units, not radians.
 
 A minimal program looks like:
 
