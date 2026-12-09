@@ -17,6 +17,14 @@ from .psa import (
     mac, q16_16_add, q16_16_dot, q16_16_from_float, q16_16_mac,
     q16_16_mul, q16_16_sub, q16_16_to_float, validate_frame_freshness,
 )
+from .triplet import (
+    DriftContract, ExecutionStep, ExecutionTrace, PhaseClock, PhaseSnapshot,
+    Quaternion, ReturnAssessment, ReturnStatus, TripletInstruction,
+    TripletInterpreter, TwoIElement, VibrationInnovation, assess_return,
+    derive_innovation, estimate_local_amplification, feistel_inverse,
+    feistel_round, quaternion_pair_to_iq, two_i_group,
+    two_i_multiplication_table,
+)
 
 from .thermal import (
     CaptureSample, ThermalCapture, ThermalPoint, ThermalRCEvaluation,
@@ -37,9 +45,15 @@ __all__ = [
     "TimedScalarSample", "diff", "dot", "encode_scalar_window", "energy",
     "leak", "mac", "q16_16_add", "q16_16_dot", "q16_16_from_float",
     "q16_16_mac", "q16_16_mul", "q16_16_sub", "q16_16_to_float",
-    "validate_frame_freshness", "CaptureSample", "ThermalCapture", "ThermalPoint",
-    "ThermalRCEvaluation", "ThermalWindowBatch", "ThermalZoneReading",
-    "capture_passive_session", "cpu_busy_fraction", "encode_thermal_windows",
-    "fit_thermal_rc_baseline", "read_capture", "read_cpu_counters",
-    "thermal_points", "write_capture",
+    "validate_frame_freshness", "DriftContract", "ExecutionStep",
+    "ExecutionTrace", "PhaseClock", "PhaseSnapshot", "Quaternion",
+    "ReturnAssessment", "ReturnStatus", "TripletInstruction",
+    "TripletInterpreter", "TwoIElement", "VibrationInnovation",
+    "assess_return", "derive_innovation", "estimate_local_amplification",
+    "feistel_inverse", "feistel_round", "quaternion_pair_to_iq",
+    "two_i_group", "two_i_multiplication_table", "CaptureSample",
+    "ThermalCapture", "ThermalPoint", "ThermalRCEvaluation",
+    "ThermalWindowBatch", "ThermalZoneReading", "capture_passive_session",
+    "cpu_busy_fraction", "encode_thermal_windows", "fit_thermal_rc_baseline",
+    "read_capture", "read_cpu_counters", "thermal_points", "write_capture",
 ]
