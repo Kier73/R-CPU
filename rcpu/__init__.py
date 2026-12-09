@@ -23,7 +23,8 @@ from .triplet import (
     TripletInterpreter, TwoIElement, VibrationInnovation, assess_return,
     derive_innovation, estimate_local_amplification, feistel_inverse,
     feistel_round, quaternion_pair_to_iq, two_i_group,
-    two_i_multiplication_table,
+    two_i_multiplication_table, derive_innovation_from_feature_frame,
+    TwoIInstruction, TwoIExecutionStep, TwoIExecutionTrace, TwoIInterpreter,
 )
 
 from .thermal import (
@@ -51,7 +52,9 @@ __all__ = [
     "TripletInterpreter", "TwoIElement", "VibrationInnovation",
     "assess_return", "derive_innovation", "estimate_local_amplification",
     "feistel_inverse", "feistel_round", "quaternion_pair_to_iq",
-    "two_i_group", "two_i_multiplication_table", "CaptureSample",
+    "two_i_group", "two_i_multiplication_table",
+    "derive_innovation_from_feature_frame", "TwoIInstruction",
+    "TwoIExecutionStep", "TwoIExecutionTrace", "TwoIInterpreter", "CaptureSample",
     "ThermalCapture", "ThermalPoint", "ThermalRCEvaluation",
     "ThermalWindowBatch", "ThermalZoneReading", "capture_passive_session",
     "cpu_busy_fraction", "encode_thermal_windows", "fit_thermal_rc_baseline",
