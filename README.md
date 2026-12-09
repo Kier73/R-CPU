@@ -6,22 +6,24 @@ R-CPU explores a different computational boundary from a conventional instructio
 
 > A physical medium supplies observations; a separate semantic and authority path decides whether those observations may change accepted computational state.
 
-The repository now contains a Tier 0 complex-baseband simulator, an evidence-refusal gate, an in-memory lineage coordinator, a thin Signal8 representation bridge, Tier 1 host-probe / acoustic-wave-generation utilities, and regression tests.
+The repository contains a Tier 0 complex-baseband simulator, an evidence-refusal gate, an in-memory lineage coordinator, a thin Signal8 representation bridge, Tier 1 host-probe / acoustic-wave-generation utilities, PSA bounded feature/state operators, and a Triplet reversible-quaternion software reference with regression tests.
 
 ## Architecture
 
 1. **Physical substrate:** emitters and a measured medium produce complex IQ observations.
 2. **Signal interpretation:** the observation is checked against an explicit signal constellation and refusal policy.
-3. **Semantic execution:** an admitted symbol can be presented to a Virtual Layer / E-CPU computation as an input.
-4. **Receiver authority:** accepted state changes, durable effects, signatures, quorum certificates and recovery belong to the existing receiver-owned authority systems.
+3. **Signal/state representation:** PSA and Signal8 preserve measured features, phase, provenance and uncertainty.
+4. **Experimental Triplet language:** continuous S³ operations and an exact binary-icosahedral group backend provide reversible, phase-addressed instruction experiments.
+5. **Semantic execution:** an admitted observation or derived representation can be presented to a Virtual Layer / E-CPU computation as an input.
+6. **Receiver authority:** accepted state changes, durable effects, signatures, quorum certificates and recovery belong to the existing receiver-owned authority systems.
 
-R-CPU intentionally does not implement a second ISA, durable consensus engine, or replacement Hypervisor.
+R-CPU does not duplicate receiver authority, durable consensus, or the Hypervisor. Triplet is an experimental reversible operator language and reference interpreter; it is not yet a physical computer or a complete general-purpose ISA.
 
 ## Implemented signal law
 
 For symbol tick t, the Tier 0 simulator computes
 
-    y[t] = sum_i (g_i exp(j phi_i) x[i,t] + r_i exp(j psi_i) y[t-1]) + n[t]
+    y[t] = sum_i (g_i exp(j phi_i) x[i,t] + r_i exp(j psi_i) y[i,t-1]) + n[t]
 
 where g and phi are direct-path gain and phase, r and psi describe an optional one-tick echo, and n is complex Gaussian noise. The simulator advances ticks once and contiguously after its initial tick; staged bursts cannot be skipped, and a returned tick cannot be changed or re-observed.
 
@@ -66,11 +68,36 @@ The cache is lost on restart and is not durable replay protection. The coordinat
 - **Signal quorum:** a configured number of distinct source labels contributed to one measured composite.
 - **Authority quorum:** trusted, independently admitted authorities certify a state transition under a persistent lineage.
 
+## PSA-0.1 cross-modal feature and state layer
+
+The `rcpu.psa` module adds a modality-neutral scalar feature contract alongside (not in place of) the complex-IQ observation path. It provides:
+
+- `ChannelDescriptor` for source identity, units, nominal rate, freshness and affine calibration provenance;
+- `TimedScalarSample` and `FeatureFrame` for monotonic timestamps, explicit missing samples, sample coverage and feature uncertainty bounds;
+- a reference scalar encoder for level, slope and mean-square energy;
+- bounded recurrent `StateBlock` updates with elapsed-time decay, sparse coupling and conservative uncertainty propagation;
+- deterministic floating-point operators and saturating signed Q16.16 reference arithmetic.
+
+The first encoder is intentionally small. It does not perform spectral analysis, microphone capture, sensor attestation, or authority decisions. A valid sample must carry an explicit finite uncertainty bound; unknown uncertainty is not silently treated as zero. Partial feature frames require explicit opt-in at the state transition. See [`docs/PSA_RCPU_SPEC.md`](docs/PSA_RCPU_SPEC.md) for the equations, data contract and acceptance criteria.
+
+## Triplet-0.1 reversible quaternion language
+
+The new `rcpu.triplet` module develops the machine as a software reference:
+
+- exact binary icosahedral group (120 unit quaternions) in `Z[phi]`, with an exact multiplication table;
+- continuous unit-quaternion arithmetic, S³/SO(3) log/exp and the two-complex-channel representation;
+- Feistel reversible rounds that admit arbitrary, including non-injective, deterministic transforms;
+- phase snapshots retained by the interpreter so reverse execution uses the original instruction context;
+- ground/innovation extraction from an IMU-style geodesic prediction;
+- instruction-level drift contracts, finite-difference local amplification estimates and directional return residuals.
+
+The software inverse and a physical wavefield return are separate mechanisms. A passing software round-trip does not demonstrate physical time reversal or computation in a vibrating medium. The implementation and physical experiment contract are documented in [`docs/TRIPLET_0_1.md`](docs/TRIPLET_0_1.md).
+
 ## Tiers and evidence
 
 | Tier | Status | Scope |
 |---|---|---|
-| 0 | Implemented | Deterministic software IQ simulation and refusal-gated state demo |
+| 0 | Implemented | Deterministic software IQ simulation, refusal-gated state demo, PSA scalar reference and Triplet software reference |
 | 1 | Partial utilities | Passive thermal/CPU capture, replay and RC baseline; thermal/RAPL probes and QPSK WAV generation; no microphone capture / decoder |
 | 2 | Proposed | Independently controlled physical emitters and receivers |
 | 3 | Proposed | Calibrated heterogeneous physical domains |
@@ -86,7 +113,7 @@ Python 3.10 or newer; no runtime dependencies.
     python -m rcpu.demo
     python -m unittest discover -s tests -v
 
-The demo exercises constructive agreement, destructive cancellation and off-lattice refusal.
+The demo exercises constructive agreement, destructive cancellation and off-lattice refusal. The Triplet-specific test module independently exercises exact group closure, lossy Feistel reversal, phase-address replay, innovation and drift classification.
 
 ## Repository layout
 
@@ -95,32 +122,20 @@ The demo exercises constructive agreement, destructive cancellation and off-latt
 - rcpu/qam_gate.py — exact-count quorum and refusal gate
 - rcpu/signal8.py — Virtual Layer Signal8 representation bridge
 - rcpu/coordinator.py — in-memory evidence-gated state transition
+- rcpu/psa.py — bounded feature/state contracts and reference operators
+- rcpu/triplet.py — exact 2I backend, continuous quaternions and reversible interpreter
 - rcpu/tier1_probe.py — host probes and acoustic WAV generator
 - rcpu/thermal.py — passive thermal capture, integrity-checked replay and RC baseline
+- docs/PSA_RCPU_SPEC.md — PSA equations and data contract
+- docs/TRIPLET_0_1.md — Triplet language and experiment contract
 - docs/THERMAL_MEMORY_EXPERIMENT.md — capture protocol and evidence limits
 - tests/ — regression tests
 
-## Next falsifiable construction
+## Next falsifiable physical experiments
 
-Implement a real capture path for one declared physical medium. The first acceptance test should independently transmit a known QPSK sequence, capture raw samples, estimate carrier / phase / amplitude and a conservative phase-error bound, and refuse any observation whose uncertainty region crosses a decision boundary. The capture driver must report its physical interface and calibration provenance; a generated WAV file alone is not evidence of loopback reception.
+For the existing QPSK path, implement real capture for one declared physical medium. Independently transmit a known QPSK sequence, capture raw samples, estimate carrier / phase / amplitude and a conservative phase-error bound, and refuse any observation whose uncertainty region crosses a decision boundary. The capture driver must report its physical interface and calibration provenance; a generated WAV file alone is not evidence of loopback reception.
 
-
-## PSA-0.1 cross-modal feature and state layer
-
-The `rcpu.psa` module adds a modality-neutral scalar feature contract alongside (not in place of) the complex-IQ observation path. It provides:
-
-- `ChannelDescriptor` for source identity, units, nominal rate, freshness and affine calibration provenance;
-- `TimedScalarSample` and `FeatureFrame` for monotonic timestamps, explicit missing samples, sample coverage and feature uncertainty bounds;
-- a reference scalar encoder for level, slope and mean-square energy;
-- bounded recurrent `StateBlock` updates with elapsed-time decay, sparse coupling and conservative uncertainty propagation;
-- deterministic floating-point operators and saturating signed Q16.16 reference arithmetic.
-
-The first encoder is intentionally small. It does not perform spectral analysis, microphone capture, sensor attestation, or authority decisions. A valid sample must carry an explicit finite uncertainty bound; unknown uncertainty is not silently treated as zero. Partial feature frames require explicit opt-in at the state transition. See [`docs/PSA_RCPU_SPEC.md`](docs/PSA_RCPU_SPEC.md) for the equations, data contract and acceptance criteria.
-
-Thermal-zone probe records include a `timestamp_ns` monotonic host-read timestamp so repeated passive readings can be assembled into PSA windows. This is the host observation time, not the sensor's internal conversion timestamp or a calibration guarantee. Callers must establish an appropriate measurement-error bound before using those readings in PSA state updates.
-
-The existing `PhysicalObservation`, QPSK refusal gate, Signal8 bridge and receiver-owned Virtual Layer / E-CPU authority boundary are unchanged.
-
+For Triplet, first capture two synchronized complex-valued channels with calibration and phase provenance. Preserve their raw amplitude, estimate a geodesic baseline, compute innovation on held-out windows, and compare controlled perturbations against the interpreter's drift envelopes. Only after that should a separate experiment attempt physical re-emission/refocusing. A simulator trace or successful software replay is not evidence of physical computation in a vibrating medium.
 
 ## Passive thermal capture and replay
 
