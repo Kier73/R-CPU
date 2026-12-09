@@ -400,8 +400,10 @@ class DriftContract:
     """Instruction-local physical error envelope, in radians.
 
     The recurrence is e_next <= max_amplification*e + disturbance_bound_rad.
-    It is an explicit conservative contract, not a measured guarantee unless
-    its parameters have been calibrated against the actual medium.
+    max_amplification describes the complete two-register Feistel transition
+    in the product-manifold metric, not merely the nonlinear F map.
+    It is an explicit contract, not a measured guarantee until calibrated
+    against the actual medium.
     """
 
     max_input_error_rad: float = 0.05
