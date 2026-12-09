@@ -246,6 +246,7 @@ class DeclarativeProgramTests(unittest.TestCase):
             constant=(1.0, 0.0, 0.0, 0.0),
             alternate=(0.0, 1.0, 0.0, 0.0),
             branch_guard_abs_w=0.1,
+            contract=DriftContract(metric=QuaternionMetric.S3),
         )
         program = TripletProgram((instruction,))
         initial = (
@@ -266,9 +267,10 @@ class DeclarativeProgramTests(unittest.TestCase):
             4, QuaternionOpcode.HEMISPHERE_SELECT,
             constant=(1.0, 0.0, 0.0, 0.0),
             alternate=(0.0, 1.0, 0.0, 0.0),
+            contract=DriftContract(metric=QuaternionMetric.S3),
         )
         self.assertAlmostEqual(
-            instruction.branch_guard_abs_w, 2.0 * math.sin(0.05 / 4.0), places=12
+            instruction.branch_guard_abs_w, 2.0 * math.sin(0.05 / 2.0), places=12
         )
         phase = PhaseClock(0.0).snapshot(4)
         self.assertEqual(instruction.apply(positive, phase), positive)
@@ -282,6 +284,7 @@ class DeclarativeProgramTests(unittest.TestCase):
             disturbance_bound_rad=0.0,
             identity_tolerance_rad=1e-6,
             rebase_threshold_rad=0.15,
+            metric=QuaternionMetric.S3,
         )
         with self.assertRaises(ValueError):
             ProgramInstruction(
@@ -290,6 +293,15 @@ class DeclarativeProgramTests(unittest.TestCase):
                 alternate=(0.0, 1.0, 0.0, 0.0),
                 branch_guard_abs_w=0.01,
                 contract=contract,
+            )
+
+    def test_hemisphere_select_rejects_so3_metric(self) -> None:
+        with self.assertRaises(ValueError):
+            ProgramInstruction(
+                0, QuaternionOpcode.HEMISPHERE_SELECT,
+                constant=(1.0, 0.0, 0.0, 0.0),
+                alternate=(0.0, 1.0, 0.0, 0.0),
+                contract=DriftContract(metric=QuaternionMetric.SO3),
             )
 
     def test_s3_hemisphere_guard_uses_s3_uncertainty_geometry(self) -> None:
@@ -320,6 +332,7 @@ class DeclarativeProgramTests(unittest.TestCase):
             disturbance_bound_rad=0.0,
             identity_tolerance_rad=1e-6,
             rebase_threshold_rad=0.15,
+            metric=QuaternionMetric.S3,
         )
         with self.assertRaises(ValueError):
             ProgramInstruction(
