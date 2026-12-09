@@ -166,7 +166,7 @@ class ContinuousQuaternionTests(unittest.TestCase):
         constant = lambda _q, _phase: Quaternion.identity()
         self.assertAlmostEqual(
             estimate_feistel_round_amplification(left, right, identity, phase),
-            math.sqrt(2.0), places=5,
+            (1.0 + math.sqrt(5.0)) / 2.0, places=5,
         )
         self.assertAlmostEqual(
             estimate_feistel_round_amplification(left, right, constant, phase),
