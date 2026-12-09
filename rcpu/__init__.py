@@ -26,7 +26,7 @@ from .triplet import (
     feistel_round, quaternion_pair_to_iq, two_i_group,
     two_i_multiplication_table, derive_innovation_from_feature_frame,
     TwoIInstruction, TwoIExecutionStep, TwoIExecutionTrace, TwoIInterpreter,
-    QuaternionOpcode, ProgramInstruction, TripletProgram,
+    QuaternionOpcode, ProgramInstruction, TripletProgram, BranchAmbiguityError,
 )
 
 from .thermal import (
@@ -58,7 +58,8 @@ __all__ = [
     "two_i_group", "two_i_multiplication_table",
     "derive_innovation_from_feature_frame", "TwoIInstruction",
     "TwoIExecutionStep", "TwoIExecutionTrace", "TwoIInterpreter",
-    "QuaternionOpcode", "ProgramInstruction", "TripletProgram", "CaptureSample",
+    "QuaternionOpcode", "ProgramInstruction", "TripletProgram",
+    "BranchAmbiguityError", "CaptureSample",
     "ThermalCapture", "ThermalPoint", "ThermalRCEvaluation",
     "ThermalWindowBatch", "ThermalZoneReading", "capture_passive_session",
     "cpu_busy_fraction", "encode_thermal_windows", "fit_thermal_rc_baseline",
