@@ -86,11 +86,11 @@ The new `rcpu.triplet` module develops the machine as a software reference:
 
 - exact binary icosahedral group (120 unit quaternions) in `Z[phi]`, with a phase-addressed finite interpreter and exact multiplication table;
 - an exact `TwoIBranchProgram` evaluator whose Boolean-selected, non-commutative group word becomes a deliberately lossy Feistel `F` while preserving exact pair reversal;
-- continuous unit-quaternion arithmetic, S³/SO(3) log/exp and the two-complex-channel representation;
+- continuous unit-quaternion arithmetic with distinct S³ spinor and SO(3) orientation metrics, canonical IMU innovations, and the two-complex-channel representation;
 - Feistel reversible rounds that admit arbitrary, including non-injective, deterministic transforms;
 - phase snapshots retained by both continuous and finite interpreters so reverse execution restores registers and the original phase clock;
 - ground/innovation extraction from an IMU-style geodesic prediction, including an uncertainty- and provenance-preserving adapter from PSA feature frames;
-- instruction-level drift contracts, full Feistel product-space sensitivity estimates, and two-register directional return residuals;
+- metric-aware instruction drift contracts, full Feistel product-space Jacobian estimates, and two-register directional return residuals;
 - a versioned `TripletProgram` JSON operator language with canonical serialization, SHA-256 program identity, closed built-in opcodes and no dynamic code evaluation;
 - guarded hemisphere selection whose uncertainty-derived branch guard defers ambiguous input without committing a partial round;
 - a runnable synthetic vibration-emulation demonstration via `python -m rcpu.triplet_demo` or the `rcpu-triplet-demo` console command.
