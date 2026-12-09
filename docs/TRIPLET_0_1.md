@@ -135,7 +135,7 @@ Each continuous instruction has a DriftContract in radians:
 error_next <= max_amplification * error_now + disturbance_bound
 ~~~
 
-- max_amplification: declared maximum local error gain.
+- max_amplification: declared maximum local error gain of the complete two-register Feistel map in the product-manifold metric, not merely F.
 - disturbance_bound: additional disturbance allowance.
 - max_input_error: maximum admitted input uncertainty.
 - max_return_error: tolerated return error.
