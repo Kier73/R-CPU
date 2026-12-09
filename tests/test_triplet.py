@@ -1,0 +1,272 @@
+from __future__ import annotations
+
+import math
+import random
+import unittest
+
+from rcpu.triplet import (
+    DriftContract,
+    PhaseClock,
+    Quaternion,
+    ReturnStatus,
+    TripletInstruction,
+    TripletInterpreter,
+    TwoIElement,
+    assess_return,
+    derive_innovation,
+    estimate_local_amplification,
+    feistel_inverse,
+    feistel_round,
+    quaternion_pair_to_iq,
+    two_i_group,
+    two_i_multiplication_table,
+)
+
+
+class BinaryIcosahedralTests(unittest.TestCase):
+    def test_group_has_120_exact_unit_quaternions(self) -> None:
+        group = two_i_group()
+        self.assertEqual(len(group), 120)
+        self.assertEqual(len({element.coordinates for element in group}), 120)
+        for element in group:
+            self.assertAlmostEqual(element.to_float().norm_squared, 1.0, places=12)
+
+    def test_exact_multiplication_table_is_closed_and_has_identity(self) -> None:
+        group = two_i_group()
+        table = two_i_multiplication_table()
+        self.assertEqual(len(table), 120)
+        self.assertTrue(all(len(row) == 120 for row in table))
+        identity = TwoIElement.identity()
+        for i, left in enumerate(group):
+            self.assertEqual(left.multiply(identity), left)
+            self.assertEqual(identity.multiply(left), left)
+            self.assertEqual(left.multiply(left.inverse()), identity)
+            self.assertEqual(left.multiply(left.inverse()), identity)
+            for j, right in enumerate(group):
+                self.assertEqual(left.multiply(right).index, table[i][j])
+
+    def test_exact_group_associativity(self) -> None:
+        group = two_i_group()
+        rng = random.Random(20261209)
+        for _ in range(500):
+            a, b, c = (group[rng.randrange(len(group))] for _ in range(3))
+            self.assertEqual(a.multiply(b).multiply(c), a.multiply(b.multiply(c)))
+
+    def test_noninjective_feistel_instruction_is_still_reversible(self) -> None:
+        group = two_i_group()
+        constant_map = lambda _value: TwoIElement.identity()
+        rng = random.Random(42)
+        for _ in range(250):
+            original = (group[rng.randrange(120)], group[rng.randrange(120)])
+            encrypted = feistel_round(*original, constant_map)
+            recovered = feistel_inverse(*encrypted, constant_map)
+            self.assertEqual(recovered, original)
+
+
+class ContinuousQuaternionTests(unittest.TestCase):
+    def test_quaternion_feistel_round_trip_with_lossy_transform(self) -> None:
+        left = Quaternion.from_rotation_vector((0.2, -0.1, 0.4))
+        right = Quaternion.from_rotation_vector((-0.3, 0.5, 0.1))
+        constant_map = lambda _value: Quaternion.identity()
+        output = feistel_round(left, right, constant_map)
+        recovered = feistel_inverse(*output, constant_map)
+        self.assertLess(recovered[0].angular_distance(left), 1e-12)
+        self.assertLess(recovered[1].angular_distance(right), 1e-12)
+
+    def test_s3_quaternion_exponential_and_logarithm(self) -> None:
+        vector = (0.12, -0.31, 0.07)
+        recovered = Quaternion.from_rotation_vector(vector).rotation_vector()
+        for actual, expected in zip(recovered, vector):
+            self.assertAlmostEqual(actual, expected, places=12)
+
+    def test_q_and_minus_q_are_same_so3_orientation(self) -> None:
+        q = Quaternion.from_rotation_vector((0.4, -0.2, 0.1))
+        minus_q = Quaternion(-q.w, -q.x, -q.y, -q.z)
+        self.assertAlmostEqual(q.angular_distance(minus_q), 0.0, places=12)
+        self.assertAlmostEqual(
+            math.sqrt(sum(v*v for v in minus_q.rotation_vector())),
+            math.sqrt(sum(v*v for v in q.rotation_vector())),
+            places=12,
+        )
+
+    def test_two_complex_channels_encode_four_quaternion_coordinates(self) -> None:
+        q = Quaternion.from_rotation_vector((0.25, 0.1, -0.3))
+        pair = q.to_iq_pair()
+        decoded = Quaternion.from_iq_pair(*pair)
+        self.assertLess(q.angular_distance(decoded), 1e-12)
+        indexed = quaternion_pair_to_iq(q, channels=(4, 9))
+        self.assertEqual(indexed[0][0], 4)
+        self.assertEqual(indexed[1][0], 9)
+        with self.assertRaises(ValueError):
+            quaternion_pair_to_iq(q, channels=(1, 1))
+
+    def test_innovation_is_deviation_from_geodesic_prediction(self) -> None:
+        previous = Quaternion.identity()
+        observed_increment = Quaternion.from_rotation_vector((0.012, -0.004, 0.006))
+        expected_increment = Quaternion.from_rotation_vector((0.0, 0.0, 0.5))
+        observed = expected_increment.multiply(observed_increment)
+        result = derive_innovation(
+            previous, (0.0, 0.0, 0.5), 1.0, observed,
+            uncertainty_bound_rad=0.002,
+        )
+        self.assertAlmostEqual(result.rotation_vector_rad[0], 0.012, places=10)
+        self.assertAlmostEqual(result.rotation_vector_rad[1], -0.004, places=10)
+        self.assertAlmostEqual(result.rotation_vector_rad[2], 0.006, places=10)
+        self.assertEqual(result.uncertainty_bound_rad, 0.002)
+
+    def test_local_amplification_for_identity_and_constant_maps(self) -> None:
+        state = Quaternion.from_rotation_vector((0.1, 0.2, -0.1))
+        phase = PhaseClock(0.3).snapshot(0)
+        identity = lambda q, _phase: q
+        constant = lambda _q, _phase: Quaternion.identity()
+        self.assertAlmostEqual(
+            estimate_local_amplification(identity, state, phase), 1.0, places=5
+        )
+        self.assertLess(
+            estimate_local_amplification(constant, state, phase), 1e-8
+        )
+
+
+class PhaseAndInterpreterTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.contract = DriftContract(
+            max_input_error_rad=0.1,
+            max_return_error_rad=0.08,
+            max_amplification=1.1,
+            disturbance_bound_rad=0.001,
+            identity_tolerance_rad=1e-7,
+            rebase_threshold_rad=0.2,
+        )
+
+    @staticmethod
+    def phase_rotation(q: Quaternion, phase) -> Quaternion:
+        operation = Quaternion.from_rotation_vector((0.0, 0.0, 0.2 * phase.phase_rad))
+        return operation.multiply(q).normalized()
+
+    def test_phase_snapshot_is_retained_for_reverse_execution(self) -> None:
+        instructions = (
+            TripletInstruction(0, self.phase_rotation, self.contract, 0.8, label="phase-0"),
+            TripletInstruction(1, self.phase_rotation, self.contract, 1.1, label="phase-1"),
+            TripletInstruction(2, self.phase_rotation, self.contract, 0.0, label="phase-2"),
+        )
+        interpreter = TripletInterpreter(instructions)
+        initial = (
+            Quaternion.from_rotation_vector((0.1, 0.2, -0.3)),
+            Quaternion.from_rotation_vector((-0.2, 0.1, 0.15)),
+        )
+        clock = PhaseClock(5.9)
+        trace = interpreter.execute(initial, clock, initial_error_bound_rad=0.002)
+        self.assertEqual(trace.status, ReturnStatus.ACCEPT)
+        self.assertEqual(len(trace.steps), 3)
+        self.assertEqual(trace.steps[0].phase.epoch, 0)
+        self.assertEqual(trace.steps[1].phase.epoch, 1)
+        restored = interpreter.reverse(trace)
+        self.assertLess(restored[0].angular_distance(initial[0]), 1e-11)
+        self.assertLess(restored[1].angular_distance(initial[1]), 1e-11)
+
+    def test_execution_defers_when_input_or_phase_is_outside_contract(self) -> None:
+        instruction = TripletInstruction(
+            0, self.phase_rotation, self.contract, phase_window=(1.0, 2.0)
+        )
+        interpreter = TripletInterpreter((instruction,))
+        initial = (Quaternion.identity(), Quaternion.identity())
+        clock = PhaseClock(0.2)
+        trace = interpreter.execute(initial, clock, initial_error_bound_rad=0.0)
+        self.assertEqual(trace.status, ReturnStatus.DEFER)
+        self.assertEqual(trace.steps, ())
+        self.assertEqual(trace.final_state, initial)
+
+        clock = PhaseClock(1.2)
+        trace = interpreter.execute(initial, clock, initial_error_bound_rad=0.11)
+        self.assertEqual(trace.status, ReturnStatus.DEFER)
+        self.assertEqual(trace.steps, ())
+
+    def test_wrapping_phase_window(self) -> None:
+        instruction = TripletInstruction(
+            7, self.phase_rotation, self.contract, phase_window=(5.5, 0.5)
+        )
+        self.assertTrue(instruction.accepts_phase(0.2))
+        self.assertTrue(instruction.accepts_phase(5.8))
+        self.assertFalse(instruction.accepts_phase(3.0))
+
+    def test_unwrapped_phase_clock_preserves_epoch(self) -> None:
+        clock = PhaseClock(2.0 * math.pi - 0.1)
+        before = clock.snapshot(3)
+        clock.advance(0.2)
+        after = clock.snapshot(4)
+        self.assertEqual(before.epoch, 0)
+        self.assertEqual(after.epoch, 1)
+        self.assertAlmostEqual(after.phase_rad, 0.1, places=12)
+
+    def test_interpreter_rejects_duplicate_instruction_addresses(self) -> None:
+        instruction = TripletInstruction(2, self.phase_rotation, self.contract)
+        with self.assertRaises(ValueError):
+            TripletInterpreter((instruction, instruction))
+
+
+class DriftContractTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.contract = DriftContract(
+            max_input_error_rad=0.05,
+            max_return_error_rad=0.02,
+            max_amplification=2.0,
+            disturbance_bound_rad=0.001,
+            identity_tolerance_rad=1e-6,
+            rebase_threshold_rad=0.15,
+        )
+
+    def test_error_budget_composes(self) -> None:
+        self.assertAlmostEqual(self.contract.propagate(0.01), 0.021)
+        self.assertGreater(
+            self.contract.propagate(self.contract.propagate(0.01)),
+            self.contract.propagate(0.01),
+        )
+
+    def test_return_classification_identity_accept_rebase_defer_diverge(self) -> None:
+        expected = Quaternion.identity()
+
+        identity = assess_return(expected, expected, self.contract)
+        self.assertEqual(identity.status, ReturnStatus.IDENTITY)
+
+        close = Quaternion.from_rotation_vector((0.0, 0.0, 0.01))
+        accepted = assess_return(expected, close, self.contract)
+        self.assertEqual(accepted.status, ReturnStatus.ACCEPT)
+
+        displaced = Quaternion.from_rotation_vector((0.0, 0.0, 0.08))
+        rebase = assess_return(expected, displaced, self.contract)
+        self.assertEqual(rebase.status, ReturnStatus.REBASE)
+
+        absent = assess_return(
+            expected, close, self.contract, quality_sufficient=False
+        )
+        self.assertEqual(absent.status, ReturnStatus.DEFER)
+
+        far = Quaternion.from_rotation_vector((0.0, 0.0, 0.3))
+        diverged = assess_return(expected, far, self.contract)
+        self.assertEqual(diverged.status, ReturnStatus.DIVERGE)
+
+    def test_predicted_error_can_require_rebase_even_when_measurement_is_small(self) -> None:
+        contract = DriftContract(
+            max_input_error_rad=0.05,
+            max_return_error_rad=0.02,
+            max_amplification=2.0,
+            disturbance_bound_rad=0.0,
+            identity_tolerance_rad=1e-6,
+            rebase_threshold_rad=0.15,
+        )
+        small = Quaternion.from_rotation_vector((0.0, 0.0, 0.005))
+        assessment = assess_return(
+            Quaternion.identity(), small, contract, input_error_bound_rad=0.02
+        )
+        self.assertEqual(assessment.status, ReturnStatus.REBASE)
+
+    def test_contract_rejects_inconsistent_tolerances(self) -> None:
+        with self.assertRaises(ValueError):
+            DriftContract(
+                max_return_error_rad=0.01,
+                identity_tolerance_rad=0.02,
+            )
+
+
+if __name__ == "__main__":
+    unittest.main()
