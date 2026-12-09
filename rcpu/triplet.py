@@ -1,0 +1,711 @@
+"""Triplet-0.1: reversible quaternion instructions over continuous and finite S3.
+
+The module deliberately separates:
+- exact algebraic execution in the binary icosahedral group (2I);
+- floating-point geometric execution on unit quaternions;
+- phase-addressed Feistel instructions and explicit drift contracts;
+- physical observation/return assessment.
+
+It is a software reference model, not a claim that a physical medium currently
+executes quaternion multiplication or performs exact time reversal.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from enum import Enum
+from functools import lru_cache
+from itertools import permutations, product
+import math
+from typing import Callable, Protocol, Sequence, TypeVar
+
+_TAU = 2.0 * math.pi
+_SQRT5 = math.sqrt(5.0)
+_PHI = (1.0 + _SQRT5) / 2.0
+
+Surd = tuple[int, int]  # a + b*phi, with phi^2 = phi + 1
+ExactQuaternion = tuple[Surd, Surd, Surd, Surd]
+
+
+def _surd_add(x: Surd, y: Surd) -> Surd:
+    return x[0] + y[0], x[1] + y[1]
+
+
+def _surd_sub(x: Surd, y: Surd) -> Surd:
+    return x[0] - y[0], x[1] - y[1]
+
+
+def _surd_neg(x: Surd) -> Surd:
+    return -x[0], -x[1]
+
+
+def _surd_mul(x: Surd, y: Surd) -> Surd:
+    a, b = x
+    c, d = y
+    return a * c + b * d, a * d + b * c + b * d
+
+
+def _surd_square(x: Surd) -> Surd:
+    a, b = x
+    return a * a + b * b, 2 * a * b + b * b
+
+
+def _q_mul_exact(left: ExactQuaternion, right: ExactQuaternion) -> ExactQuaternion:
+    """Hamilton product in Q(sqrt(5)); coordinates encode twice the quaternion.
+
+    If X=2q and Y=2r, then 2(qr) is the Hamilton product X*Y divided by
+    two. Binary-icosahedral closure guarantees the resulting coefficients
+    are even, so this division is exact in Z[phi].
+    """
+    a, b, c, d = left
+    e, f, g, h = right
+
+    raw = (
+        _surd_sub(_surd_sub(_surd_sub(_surd_mul(a, e), _surd_mul(b, f)),
+                            _surd_mul(c, g)), _surd_mul(d, h)),
+        _surd_sub(_surd_add(_surd_add(_surd_mul(a, f), _surd_mul(b, e)),
+                            _surd_mul(c, h)), _surd_mul(d, g)),
+        _surd_add(_surd_sub(_surd_add(_surd_mul(a, g), _surd_mul(c, e)),
+                            _surd_mul(b, h)), _surd_mul(d, f)),
+        _surd_add(_surd_sub(_surd_add(_surd_mul(a, h), _surd_mul(b, g)),
+                            _surd_mul(c, f)), _surd_mul(d, e)),
+    )
+    if any(coefficient % 2 for pair in raw for coefficient in pair):
+        raise ArithmeticError("2I product left the exact Z[phi] coordinate lattice")
+    return tuple((pair[0] // 2, pair[1] // 2) for pair in raw)  # type: ignore[return-value]
+
+
+def _q_conjugate_exact(value: ExactQuaternion) -> ExactQuaternion:
+    return value[0], _surd_neg(value[1]), _surd_neg(value[2]), _surd_neg(value[3])
+
+
+def _build_two_i_coordinates() -> tuple[ExactQuaternion, ...]:
+    """Construct the 120 vertices of the 600-cell / binary icosahedral group.
+
+    The stored coordinate tuple is twice the unit quaternion. The three
+    vertex families are the 8 coordinate units, 16 half-coordinate points,
+    and 96 even permutations of (0, 1, phi, phi-1), with independent signs
+    on the three nonzero entries.
+    """
+    zero: Surd = (0, 0)
+    vertices: set[ExactQuaternion] = set()
+
+    for axis in range(4):
+        for sign in (-1, 1):
+            coords: list[Surd] = [zero, zero, zero, zero]
+            coords[axis] = (2 * sign, 0)
+            vertices.add(tuple(coords))  # type: ignore[arg-type]
+
+    for signs in product((-1, 1), repeat=4):
+        vertices.add(tuple((sign, 0) for sign in signs))  # type: ignore[arg-type]
+
+    base: tuple[Surd, ...] = (zero, (1, 0), (0, 1), (-1, 1))
+    for perm in permutations(range(4)):
+        inversions = sum(
+            perm[i] > perm[j]
+            for i in range(4) for j in range(i + 1, 4)
+        )
+        if inversions % 2:
+            continue
+        arranged = [base[index] for index in perm]
+        nonzero = [index for index, value in enumerate(arranged) if value != zero]
+        for signs in product((-1, 1), repeat=3):
+            point = arranged.copy()
+            for index, sign in zip(nonzero, signs):
+                if sign < 0:
+                    point[index] = _surd_neg(point[index])
+            vertices.add(tuple(point))  # type: ignore[arg-type]
+
+    ordered = tuple(sorted(vertices))
+    if len(ordered) != 120:
+        raise ArithmeticError(f"binary icosahedral construction produced {len(ordered)} elements")
+    # Every stored point has norm one: sum((2*q_i)^2) = 4 exactly.
+    for value in ordered:
+        norm = (0, 0)
+        for coordinate in value:
+            norm = _surd_add(norm, _surd_square(coordinate))
+        if norm != (4, 0):
+            raise ArithmeticError("generated 2I coordinate is not a unit quaternion")
+    return ordered
+
+
+@lru_cache(maxsize=1)
+def _two_i_data() -> tuple[tuple[ExactQuaternion, ...], dict[ExactQuaternion, int]]:
+    coordinates = _build_two_i_coordinates()
+    return coordinates, {value: index for index, value in enumerate(coordinates)}
+
+
+@dataclass(frozen=True, slots=True)
+class TwoIElement:
+    """One exact binary-icosahedral unit quaternion over Q(sqrt(5)).
+
+    Coordinates are represented internally as doubled values a+b*phi.
+    This avoids floating-point normalization and gives exact group operations.
+    """
+
+    coordinates: ExactQuaternion
+
+    def __post_init__(self) -> None:
+        coords = tuple(tuple(pair) for pair in self.coordinates)
+        if len(coords) != 4 or any(
+            len(pair) != 2 or any(type(n) is not int for n in pair)
+            for pair in coords
+        ):
+            raise ValueError("coordinates must be four integer pairs in Z[phi]")
+        canonical: ExactQuaternion = coords  # type: ignore[assignment]
+        if canonical not in _two_i_data()[1]:
+            raise ValueError("coordinates are not an element of the binary icosahedral group")
+        object.__setattr__(self, "coordinates", canonical)
+
+    @classmethod
+    def identity(cls) -> "TwoIElement":
+        return cls(((2, 0), (0, 0), (0, 0), (0, 0)))
+
+    @classmethod
+    def from_index(cls, index: int) -> "TwoIElement":
+        values, _ = _two_i_data()
+        if type(index) is not int or not 0 <= index < len(values):
+            raise IndexError("2I element index must be in [0, 120)")
+        return cls(values[index])
+
+    @property
+    def index(self) -> int:
+        return _two_i_data()[1][self.coordinates]
+
+    def multiply(self, other: "TwoIElement") -> "TwoIElement":
+        if not isinstance(other, TwoIElement):
+            raise TypeError("2I multiplication requires another TwoIElement")
+        return TwoIElement(_q_mul_exact(self.coordinates, other.coordinates))
+
+    def conjugate(self) -> "TwoIElement":
+        return TwoIElement(_q_conjugate_exact(self.coordinates))
+
+    def inverse(self) -> "TwoIElement":
+        return self.conjugate()
+
+    def to_float(self) -> "Quaternion":
+        """Return an approximate S3 view; exact operations remain in 2I."""
+        values = tuple((a + b * _PHI) / 2.0 for a, b in self.coordinates)
+        return Quaternion(*values)
+
+
+@lru_cache(maxsize=1)
+def two_i_group() -> tuple[TwoIElement, ...]:
+    """Return all 120 exact elements in deterministic index order."""
+    coordinates, _ = _two_i_data()
+    return tuple(TwoIElement(value) for value in coordinates)
+
+
+@lru_cache(maxsize=1)
+def two_i_multiplication_table() -> tuple[tuple[int, ...], ...]:
+    """Return the exact 120 x 120 multiplication table as element indices."""
+    coordinates, indices = _two_i_data()
+    rows = []
+    for left in coordinates:
+        row = tuple(indices[_q_mul_exact(left, right)] for right in coordinates)
+        rows.append(row)
+    return tuple(rows)
+
+
+class QuaternionLike(Protocol):
+    def multiply(self, other): ...
+    def inverse(self): ...
+
+
+_Q = TypeVar("_Q", bound=QuaternionLike)
+
+
+def feistel_round(
+    left: _Q, right: _Q, transform: Callable[[_Q], _Q]
+) -> tuple[_Q, _Q]:
+    """One reversible Feistel round; transform itself need not be invertible."""
+    return right, left.multiply(transform(right))
+
+
+def feistel_inverse(
+    left_prime: _Q, right_prime: _Q, transform: Callable[[_Q], _Q]
+) -> tuple[_Q, _Q]:
+    """Invert a Feistel round using only transform evaluation and group inverse."""
+    old_right = left_prime
+    old_left = right_prime.multiply(transform(old_right).inverse())
+    return old_left, old_right
+
+
+@dataclass(frozen=True, slots=True)
+class Quaternion:
+    """Floating-point quaternion; unit instances represent points on S3."""
+
+    w: float
+    x: float
+    y: float
+    z: float
+
+    def __post_init__(self) -> None:
+        for name in ("w", "x", "y", "z"):
+            value = float(getattr(self, name))
+            if not math.isfinite(value):
+                raise ValueError(f"{name} must be finite")
+            object.__setattr__(self, name, value)
+
+    @classmethod
+    def identity(cls) -> "Quaternion":
+        return cls(1.0, 0.0, 0.0, 0.0)
+
+    @classmethod
+    def from_rotation_vector(cls, vector: Sequence[float]) -> "Quaternion":
+        if len(vector) != 3:
+            raise ValueError("rotation vector must have three components")
+        vx, vy, vz = (float(v) for v in vector)
+        if not all(math.isfinite(v) for v in (vx, vy, vz)):
+            raise ValueError("rotation vector components must be finite")
+        angle = math.sqrt(vx * vx + vy * vy + vz * vz)
+        if angle < 1e-15:
+            return cls(1.0, 0.5 * vx, 0.5 * vy, 0.5 * vz).normalized()
+        scale = math.sin(0.5 * angle) / angle
+        return cls(math.cos(0.5 * angle), vx * scale, vy * scale, vz * scale)
+
+    @classmethod
+    def from_iq_pair(
+        cls, first: complex, second: complex, *, normalize: bool = True
+    ) -> "Quaternion":
+        """Map two complex channels to (w,x,y,z), optionally projecting to S3."""
+        q = cls(complex(first).real, complex(first).imag,
+                complex(second).real, complex(second).imag)
+        return q.normalized() if normalize else q
+
+    def to_iq_pair(self) -> tuple[complex, complex]:
+        return complex(self.w, self.x), complex(self.y, self.z)
+
+    @property
+    def norm_squared(self) -> float:
+        return self.w * self.w + self.x * self.x + self.y * self.y + self.z * self.z
+
+    @property
+    def norm(self) -> float:
+        return math.sqrt(self.norm_squared)
+
+    def normalized(self) -> "Quaternion":
+        length = self.norm
+        if length <= 1e-15:
+            raise ValueError("zero quaternion cannot be normalized")
+        return Quaternion(self.w / length, self.x / length, self.y / length, self.z / length)
+
+    def is_unit(self, tolerance: float = 1e-9) -> bool:
+        return abs(self.norm_squared - 1.0) <= tolerance
+
+    def require_unit(self, tolerance: float = 1e-8) -> "Quaternion":
+        if not self.is_unit(tolerance):
+            raise ValueError("operation requires a unit quaternion")
+        return self
+
+    def conjugate(self) -> "Quaternion":
+        return Quaternion(self.w, -self.x, -self.y, -self.z)
+
+    def inverse(self) -> "Quaternion":
+        norm_sq = self.norm_squared
+        if norm_sq <= 1e-30:
+            raise ValueError("zero quaternion has no inverse")
+        conjugate = self.conjugate()
+        return Quaternion(
+            conjugate.w / norm_sq, conjugate.x / norm_sq,
+            conjugate.y / norm_sq, conjugate.z / norm_sq,
+        )
+
+    def multiply(self, other: "Quaternion") -> "Quaternion":
+        if not isinstance(other, Quaternion):
+            raise TypeError("quaternion multiplication requires Quaternion")
+        a, b, c, d = self.w, self.x, self.y, self.z
+        e, f, g, h = other.w, other.x, other.y, other.z
+        return Quaternion(
+            a*e - b*f - c*g - d*h,
+            a*f + b*e + c*h - d*g,
+            a*g - b*h + c*e + d*f,
+            a*h + b*g - c*f + d*e,
+        )
+
+    def __mul__(self, other: "Quaternion") -> "Quaternion":
+        return self.multiply(other)
+
+    def rotation_vector(self) -> tuple[float, float, float]:
+        """Shortest SO(3) rotation vector; q and -q intentionally coincide."""
+        q = self.normalized()
+        components = (q.x, q.y, q.z)
+        first_nonzero = next((v for v in components if abs(v) > 1e-15), 0.0)
+        if q.w < 0.0 or (abs(q.w) <= 1e-15 and first_nonzero < 0.0):
+            q = Quaternion(-q.w, -q.x, -q.y, -q.z)
+        vector_norm = math.sqrt(q.x*q.x + q.y*q.y + q.z*q.z)
+        if vector_norm < 1e-15:
+            return (0.0, 0.0, 0.0)
+        angle = 2.0 * math.atan2(vector_norm, max(0.0, q.w))
+        scale = angle / vector_norm
+        return q.x * scale, q.y * scale, q.z * scale
+
+    def angular_distance(self, other: "Quaternion") -> float:
+        relative = self.inverse().multiply(other)
+        rx, ry, rz = relative.rotation_vector()
+        return math.sqrt(rx*rx + ry*ry + rz*rz)
+
+
+@dataclass(frozen=True, slots=True)
+class PhaseSnapshot:
+    """Immutable instruction-time address retained for exact uncomputation."""
+
+    program_counter: int
+    epoch: int
+    phase_rad: float
+
+
+@dataclass(slots=True)
+class PhaseClock:
+    """Monotonic unwrapped phase clock; it does not read wall-clock time."""
+
+    unwrapped_phase_rad: float = 0.0
+
+    def __post_init__(self) -> None:
+        self.unwrapped_phase_rad = float(self.unwrapped_phase_rad)
+        if not math.isfinite(self.unwrapped_phase_rad):
+            raise ValueError("phase must be finite")
+
+    def snapshot(self, program_counter: int) -> PhaseSnapshot:
+        if type(program_counter) is not int or program_counter < 0:
+            raise ValueError("program_counter must be a non-negative integer")
+        epoch = math.floor(self.unwrapped_phase_rad / _TAU)
+        phase = self.unwrapped_phase_rad - epoch * _TAU
+        # Guard a possible one-ulp boundary spill.
+        if phase >= _TAU:
+            epoch += 1
+            phase = 0.0
+        return PhaseSnapshot(program_counter, epoch, phase)
+
+    def advance(self, delta_rad: float) -> None:
+        delta = float(delta_rad)
+        if not math.isfinite(delta) or delta < 0.0:
+            raise ValueError("phase advance must be finite and non-negative")
+        self.unwrapped_phase_rad += delta
+        if not math.isfinite(self.unwrapped_phase_rad):
+            raise OverflowError("phase clock exceeded finite range")
+
+
+class ReturnStatus(str, Enum):
+    IDENTITY = "IDENTITY"
+    ACCEPT = "ACCEPT"
+    REBASE = "REBASE"
+    DEFER = "DEFER"
+    DIVERGE = "DIVERGE"
+
+
+@dataclass(frozen=True, slots=True)
+class DriftContract:
+    """Instruction-local physical error envelope, in radians.
+
+    The recurrence is e_next <= max_amplification*e + disturbance_bound_rad.
+    It is an explicit conservative contract, not a measured guarantee unless
+    its parameters have been calibrated against the actual medium.
+    """
+
+    max_input_error_rad: float = 0.05
+    max_return_error_rad: float = 0.02
+    max_amplification: float = 1.5
+    disturbance_bound_rad: float = 0.0
+    identity_tolerance_rad: float = 1e-6
+    rebase_threshold_rad: float = 0.15
+
+    def __post_init__(self) -> None:
+        names = (
+            "max_input_error_rad", "max_return_error_rad",
+            "max_amplification", "disturbance_bound_rad",
+            "identity_tolerance_rad", "rebase_threshold_rad",
+        )
+        for name in names:
+            value = float(getattr(self, name))
+            if not math.isfinite(value) or value < 0.0:
+                raise ValueError(f"{name} must be finite and non-negative")
+            object.__setattr__(self, name, value)
+        if self.identity_tolerance_rad > self.max_return_error_rad:
+            raise ValueError("identity tolerance cannot exceed max return error")
+        if self.max_return_error_rad > self.rebase_threshold_rad:
+            raise ValueError("rebase threshold cannot be below max return error")
+
+    def propagate(self, input_error_rad: float) -> float:
+        error = float(input_error_rad)
+        if not math.isfinite(error) or error < 0.0:
+            raise ValueError("input error must be finite and non-negative")
+        return self.max_amplification * error + self.disturbance_bound_rad
+
+
+@dataclass(frozen=True, slots=True)
+class ReturnAssessment:
+    status: ReturnStatus
+    residual: Quaternion
+    residual_vector_rad: tuple[float, float, float]
+    residual_angle_rad: float
+    predicted_error_bound_rad: float
+
+
+def assess_return(
+    expected: Quaternion,
+    received: Quaternion,
+    contract: DriftContract,
+    *,
+    input_error_bound_rad: float = 0.0,
+    quality_sufficient: bool = True,
+) -> ReturnAssessment:
+    """Compare a measured return with the expected orientation on SO(3)."""
+    expected.require_unit()
+    received.require_unit()
+    predicted = contract.propagate(input_error_bound_rad)
+    residual = expected.inverse().multiply(received).normalized()
+    vector = residual.rotation_vector()
+    angle = math.sqrt(sum(component * component for component in vector))
+
+    if not quality_sufficient or input_error_bound_rad > contract.max_input_error_rad:
+        status = ReturnStatus.DEFER
+    elif angle <= contract.identity_tolerance_rad:
+        status = ReturnStatus.IDENTITY
+    elif angle <= contract.max_return_error_rad and predicted <= contract.max_return_error_rad:
+        status = ReturnStatus.ACCEPT
+    elif angle <= contract.rebase_threshold_rad:
+        status = ReturnStatus.REBASE
+    else:
+        status = ReturnStatus.DIVERGE
+
+    return ReturnAssessment(status, residual, vector, angle, predicted)
+
+
+@dataclass(frozen=True, slots=True)
+class VibrationInnovation:
+    """Deviation from a geodesic orientation prediction."""
+
+    predicted: Quaternion
+    observed: Quaternion
+    innovation: Quaternion
+    rotation_vector_rad: tuple[float, float, float]
+    uncertainty_bound_rad: float
+    elapsed_s: float
+
+
+def derive_innovation(
+    previous_orientation: Quaternion,
+    angular_velocity_rad_s: Sequence[float],
+    elapsed_s: float,
+    observed_orientation: Quaternion,
+    *,
+    uncertainty_bound_rad: float,
+) -> VibrationInnovation:
+    """Predict by a body-frame right increment, then extract the SO(3) residual.
+
+    The caller supplies a calibrated absolute angular uncertainty bound.
+    This function does not infer sensor accuracy from floating-point precision.
+    """
+    previous_orientation.require_unit()
+    observed_orientation.require_unit()
+    if len(angular_velocity_rad_s) != 3:
+        raise ValueError("angular velocity must have three components")
+    omega = tuple(float(v) for v in angular_velocity_rad_s)
+    dt = float(elapsed_s)
+    uncertainty = float(uncertainty_bound_rad)
+    if not all(math.isfinite(v) for v in omega):
+        raise ValueError("angular velocity components must be finite")
+    if not math.isfinite(dt) or dt < 0.0:
+        raise ValueError("elapsed_s must be finite and non-negative")
+    if not math.isfinite(uncertainty) or uncertainty < 0.0:
+        raise ValueError("uncertainty bound must be finite and non-negative")
+
+    increment = Quaternion.from_rotation_vector(tuple(v * dt for v in omega))
+    predicted = previous_orientation.multiply(increment).normalized()
+    innovation = predicted.inverse().multiply(observed_orientation).normalized()
+    vector = innovation.rotation_vector()
+    return VibrationInnovation(
+        predicted, observed_orientation, innovation, vector, uncertainty, dt
+    )
+
+
+def estimate_local_amplification(
+    transform: Callable[[Quaternion, PhaseSnapshot], Quaternion],
+    state: Quaternion,
+    phase: PhaseSnapshot,
+    *,
+    step_rad: float = 1e-5,
+) -> float:
+    """Finite-difference the maximum local gain along three tangent directions.
+
+    This is a sampled estimate, not a rigorous global Lipschitz bound. It is
+    useful for comparing instruction families and setting conservative budgets.
+    """
+    state.require_unit()
+    step = float(step_rad)
+    if not math.isfinite(step) or step <= 0.0:
+        raise ValueError("step_rad must be finite and positive")
+    base = transform(state, phase).require_unit()
+    gains = []
+    for axis in range(3):
+        tangent = [0.0, 0.0, 0.0]
+        tangent[axis] = step
+        perturbed_state = state.multiply(Quaternion.from_rotation_vector(tangent)).normalized()
+        output = transform(perturbed_state, phase).require_unit()
+        gains.append(base.angular_distance(output) / step)
+    return max(gains)
+
+
+@dataclass(frozen=True, slots=True)
+class TripletInstruction:
+    """One phase-addressed reversible instruction with an explicit drift budget."""
+
+    address: int
+    transform: Callable[[Quaternion, PhaseSnapshot], Quaternion]
+    contract: DriftContract = DriftContract()
+    phase_advance_rad: float = 0.0
+    phase_window: tuple[float, float] | None = None
+    label: str = "instruction"
+
+    def __post_init__(self) -> None:
+        if type(self.address) is not int or self.address < 0:
+            raise ValueError("instruction address must be a non-negative integer")
+        if not callable(self.transform):
+            raise TypeError("transform must be callable")
+        if not isinstance(self.contract, DriftContract):
+            raise TypeError("contract must be a DriftContract")
+        advance = float(self.phase_advance_rad)
+        if not math.isfinite(advance) or advance < 0.0:
+            raise ValueError("phase_advance_rad must be finite and non-negative")
+        object.__setattr__(self, "phase_advance_rad", advance)
+        if not isinstance(self.label, str) or not self.label:
+            raise ValueError("instruction label must be non-empty")
+        if self.phase_window is not None:
+            if len(self.phase_window) != 2:
+                raise ValueError("phase_window must contain start and end")
+            start, end = (float(v) for v in self.phase_window)
+            if not all(math.isfinite(v) and 0.0 <= v < _TAU for v in (start, end)):
+                raise ValueError("phase window endpoints must be in [0, 2*pi)")
+            object.__setattr__(self, "phase_window", (start, end))
+
+    def accepts_phase(self, phase_rad: float) -> bool:
+        if self.phase_window is None:
+            return True
+        start, end = self.phase_window
+        if start <= end:
+            return start <= phase_rad <= end
+        return phase_rad >= start or phase_rad <= end
+
+
+@dataclass(frozen=True, slots=True)
+class ExecutionStep:
+    instruction: TripletInstruction
+    phase: PhaseSnapshot
+    before: tuple[Quaternion, Quaternion]
+    after: tuple[Quaternion, Quaternion]
+    input_error_bound_rad: float
+    predicted_error_bound_rad: float
+
+
+@dataclass(frozen=True, slots=True)
+class ExecutionTrace:
+    initial_state: tuple[Quaternion, Quaternion]
+    final_state: tuple[Quaternion, Quaternion]
+    steps: tuple[ExecutionStep, ...]
+    status: ReturnStatus
+    final_unwrapped_phase_rad: float
+
+
+class TripletInterpreter:
+    """Reference interpreter for a sequence of phase-addressed Feistel rounds."""
+
+    def __init__(self, instructions: Sequence[TripletInstruction]):
+        self.instructions = tuple(instructions)
+        addresses = [item.address for item in self.instructions]
+        if len(addresses) != len(set(addresses)):
+            raise ValueError("instruction addresses must be unique")
+
+    def execute(
+        self,
+        initial_state: tuple[Quaternion, Quaternion],
+        clock: PhaseClock,
+        *,
+        initial_error_bound_rad: float = 0.0,
+        quality_sufficient: bool = True,
+    ) -> ExecutionTrace:
+        if len(initial_state) != 2:
+            raise ValueError("Triplet state must contain exactly two registers")
+        left, right = initial_state
+        left.require_unit()
+        right.require_unit()
+        error = float(initial_error_bound_rad)
+        if not math.isfinite(error) or error < 0.0:
+            raise ValueError("initial error bound must be finite and non-negative")
+        original = (left, right)
+        steps: list[ExecutionStep] = []
+        status = ReturnStatus.ACCEPT
+
+        for instruction in self.instructions:
+            phase = clock.snapshot(instruction.address)
+            if (
+                not quality_sufficient
+                or error > instruction.contract.max_input_error_rad
+                or not instruction.accepts_phase(phase.phase_rad)
+            ):
+                status = ReturnStatus.DEFER
+                break
+            predicted = instruction.contract.propagate(error)
+            if predicted > instruction.contract.max_return_error_rad:
+                status = ReturnStatus.DEFER
+                break
+
+            before = (left, right)
+
+            def apply(value: Quaternion) -> Quaternion:
+                result = instruction.transform(value, phase)
+                if not isinstance(result, Quaternion):
+                    raise TypeError("Triplet transform must return Quaternion")
+                return result.require_unit()
+
+            left, right = feistel_round(left, right, apply)
+            error = predicted
+            steps.append(ExecutionStep(
+                instruction, phase, before, (left, right),
+                steps[-1].predicted_error_bound_rad if steps else initial_error_bound_rad,
+                predicted,
+            ))
+            clock.advance(instruction.phase_advance_rad)
+
+        return ExecutionTrace(
+            original, (left, right), tuple(steps), status, clock.unwrapped_phase_rad
+        )
+
+    @staticmethod
+    def reverse(trace: ExecutionTrace) -> tuple[Quaternion, Quaternion]:
+        """Uncompute using each instruction's recorded phase snapshot."""
+        left, right = trace.final_state
+        for step in reversed(trace.steps):
+            instruction, phase = step.instruction, step.phase
+
+            def apply(value: Quaternion) -> Quaternion:
+                result = instruction.transform(value, phase)
+                if not isinstance(result, Quaternion):
+                    raise TypeError("Triplet transform must return Quaternion")
+                return result.require_unit()
+
+            left, right = feistel_inverse(left, right, apply)
+        return left, right
+
+
+def quaternion_pair_to_iq(
+    state: Quaternion, *, channels: tuple[int, int] = (0, 1)
+) -> tuple[tuple[int, complex], tuple[int, complex]]:
+    """Expose one quaternion as two indexed complex channels without rescaling."""
+    state.require_unit()
+    if (
+        len(channels) != 2 or any(type(v) is not int or v < 0 for v in channels)
+        or channels[0] == channels[1]
+    ):
+        raise ValueError("channels must be two distinct non-negative integer IDs")
+    first, second = state.to_iq_pair()
+    return (channels[0], first), (channels[1], second)
+
+
+__all__ = [
+    "DriftContract", "ExecutionStep", "ExecutionTrace", "PhaseClock",
+    "PhaseSnapshot", "Quaternion", "QuaternionLike", "ReturnAssessment",
+    "ReturnStatus", "TripletInstruction", "TripletInterpreter",
+    "TwoIElement", "VibrationInnovation", "assess_return", "derive_innovation",
+    "estimate_local_amplification", "feistel_inverse", "feistel_round",
+    "quaternion_pair_to_iq", "two_i_group", "two_i_multiplication_table",
+]
