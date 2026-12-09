@@ -161,7 +161,9 @@ assess_return() reports:
 | DEFER | quality or input uncertainty is insufficient |
 | DIVERGE | residual exceeds the rebase envelope |
 
-The error recurrence composes across instructions. Its parameters are declarations until calibrated. estimate_local_amplification() provides a finite-difference local estimate along three tangent directions; it is not a rigorous global Lipschitz bound.
+The error recurrence composes across instructions. Its parameters are declarations until calibrated. estimate_local_amplification() estimates the local gain of F alone. estimate_feistel_round_amplification() perturbs all six input tangent directions and measures the complete two-register round in the product-manifold metric; it remains a finite-difference estimate, not a rigorous global Lipschitz bound.
+
+assess_pair_return() retains both register residuals and combines their angles with the product metric: sqrt(angle_L^2 + angle_R^2). This avoids accepting a round merely because each register residual looks small in isolation.
 
 A reversible map may still be ill-conditioned. Reversibility guarantees exact algebraic reconstruction in the ideal model; it does not guarantee robustness to perturbations.
 
@@ -187,9 +189,9 @@ A measured physical residual is retained, not assumed to cancel. If an instructi
 - feistel_round(), feistel_inverse(): generic group-level reversible round.
 - PhaseClock, PhaseSnapshot: retained temporal addressing.
 - TripletInstruction, TripletInterpreter: phase-addressed execution and reverse trace.
-- DriftContract, assess_return(): error budgets and residual outcomes.
+- DriftContract, assess_return(), assess_pair_return(): error budgets and single-/two-register residual outcomes.
 - derive_innovation(), derive_innovation_from_feature_frame(): grounded prediction versus measured vibration, including the PSA bridge.
-- estimate_local_amplification(): finite-difference instruction sensitivity.
+- estimate_local_amplification(), estimate_feistel_round_amplification(): finite-difference F-only and complete-round sensitivity.
 
 Run the regression suite:
 
