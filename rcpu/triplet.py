@@ -18,6 +18,8 @@ from itertools import permutations, product
 import math
 from typing import Callable, Protocol, Sequence, TypeVar
 
+from .psa import ChannelDescriptor, FeatureFlag, FeatureFrame, validate_frame_freshness
+
 _TAU = 2.0 * math.pi
 _SQRT5 = math.sqrt(5.0)
 _PHI = (1.0 + _SQRT5) / 2.0
@@ -473,7 +475,7 @@ def assess_return(
 
 @dataclass(frozen=True, slots=True)
 class VibrationInnovation:
-    """Deviation from a geodesic orientation prediction."""
+    """Deviation from a geodesic orientation prediction, with optional provenance."""
 
     predicted: Quaternion
     observed: Quaternion
@@ -481,6 +483,9 @@ class VibrationInnovation:
     rotation_vector_rad: tuple[float, float, float]
     uncertainty_bound_rad: float
     elapsed_s: float
+    source_digest: str | None = None
+    channel_id: int | None = None
+    timestamp_ns: int | None = None
 
 
 def derive_innovation(
@@ -516,6 +521,62 @@ def derive_innovation(
     vector = innovation.rotation_vector()
     return VibrationInnovation(
         predicted, observed_orientation, innovation, vector, uncertainty, dt
+    )
+
+
+def derive_innovation_from_feature_frame(
+    previous_orientation: Quaternion,
+    previous_timestamp_ns: int,
+    frame: FeatureFrame,
+    descriptor: ChannelDescriptor,
+    observed_orientation: Quaternion,
+    *,
+    now_ns: int,
+    orientation_uncertainty_bound_rad: float = 0.0,
+    feature_names: tuple[str, str, str] = (
+        "omega_x_rad_s", "omega_y_rad_s", "omega_z_rad_s"
+    ),
+    allow_partial: bool = False,
+) -> VibrationInnovation:
+    """Bridge a PSA angular-rate frame into the ground/innovation interpreter.
+
+    Feature values must already be calibrated in rad/s. The frame's component
+    uncertainty radii are combined conservatively in Euclidean norm and
+    integrated over the actual elapsed interval. The caller supplies any
+    additional orientation uncertainty from the previous/observed attitude.
+    """
+    if not isinstance(frame, FeatureFrame) or not isinstance(descriptor, ChannelDescriptor):
+        raise TypeError("frame and descriptor must use PSA contract types")
+    if descriptor.unit.strip().lower().replace(" ", "") not in {
+        "rad/s", "radian/second", "radians/second"
+    }:
+        raise ValueError("angular-rate feature descriptor unit must be rad/s")
+    validate_frame_freshness(frame, descriptor, now_ns)
+    if frame.flags & FeatureFlag.MISSING_SAMPLES and not allow_partial:
+        raise ValueError("partial angular-rate frame requires explicit allow_partial=True")
+    if type(previous_timestamp_ns) is not int or previous_timestamp_ns < 0:
+        raise ValueError("previous_timestamp_ns must be a non-negative integer")
+    if frame.timestamp_ns <= previous_timestamp_ns:
+        raise ValueError("angular-rate frame must follow the previous orientation timestamp")
+    if len(feature_names) != 3 or any(name not in frame.feature_names for name in feature_names):
+        raise ValueError("frame must contain the three requested angular-rate features")
+
+    indices = tuple(frame.feature_names.index(name) for name in feature_names)
+    omega = tuple(frame.values[index] for index in indices)
+    rate_error = math.sqrt(sum(frame.uncertainty[index] ** 2 for index in indices))
+    elapsed_s = (frame.timestamp_ns - previous_timestamp_ns) / 1_000_000_000.0
+    extra_error = float(orientation_uncertainty_bound_rad)
+    if not math.isfinite(extra_error) or extra_error < 0.0:
+        raise ValueError("orientation uncertainty must be finite and non-negative")
+    total_error = elapsed_s * rate_error + extra_error
+    result = derive_innovation(
+        previous_orientation, omega, elapsed_s, observed_orientation,
+        uncertainty_bound_rad=total_error,
+    )
+    return VibrationInnovation(
+        result.predicted, result.observed, result.innovation,
+        result.rotation_vector_rad, result.uncertainty_bound_rad,
+        result.elapsed_s, frame.source_digest, frame.channel_id, frame.timestamp_ns,
     )
 
 
@@ -603,6 +664,7 @@ class ExecutionTrace:
     final_state: tuple[Quaternion, Quaternion]
     steps: tuple[ExecutionStep, ...]
     status: ReturnStatus
+    initial_unwrapped_phase_rad: float
     final_unwrapped_phase_rad: float
 
 
@@ -632,6 +694,7 @@ class TripletInterpreter:
         if not math.isfinite(error) or error < 0.0:
             raise ValueError("initial error bound must be finite and non-negative")
         original = (left, right)
+        initial_phase = clock.unwrapped_phase_rad
         steps: list[ExecutionStep] = []
         status = ReturnStatus.ACCEPT
 
@@ -667,12 +730,15 @@ class TripletInterpreter:
             clock.advance(instruction.phase_advance_rad)
 
         return ExecutionTrace(
-            original, (left, right), tuple(steps), status, clock.unwrapped_phase_rad
+            original, (left, right), tuple(steps), status,
+            initial_phase, clock.unwrapped_phase_rad
         )
 
     @staticmethod
-    def reverse(trace: ExecutionTrace) -> tuple[Quaternion, Quaternion]:
-        """Uncompute using each instruction's recorded phase snapshot."""
+    def reverse(
+        trace: ExecutionTrace, *, clock: PhaseClock | None = None
+    ) -> tuple[Quaternion, Quaternion]:
+        """Uncompute with recorded phases; optionally restore the phase clock too."""
         left, right = trace.final_state
         for step in reversed(trace.steps):
             instruction, phase = step.instruction, step.phase
@@ -684,6 +750,143 @@ class TripletInterpreter:
                 return result.require_unit()
 
             left, right = feistel_inverse(left, right, apply)
+        if clock is not None:
+            if not math.isclose(
+                clock.unwrapped_phase_rad, trace.final_unwrapped_phase_rad,
+                rel_tol=0.0, abs_tol=1e-12,
+            ):
+                raise ValueError("phase clock does not match the trace's final phase")
+            clock.unwrapped_phase_rad = trace.initial_unwrapped_phase_rad
+        return left, right
+
+
+@dataclass(frozen=True, slots=True)
+class TwoIInstruction:
+    """An exact finite-group instruction addressed by the same phase clock."""
+
+    address: int
+    transform: Callable[[TwoIElement, PhaseSnapshot], TwoIElement]
+    phase_advance_rad: float = 0.0
+    phase_window: tuple[float, float] | None = None
+    label: str = "2I-instruction"
+
+    def __post_init__(self) -> None:
+        if type(self.address) is not int or self.address < 0:
+            raise ValueError("instruction address must be a non-negative integer")
+        if not callable(self.transform):
+            raise TypeError("transform must be callable")
+        advance = float(self.phase_advance_rad)
+        if not math.isfinite(advance) or advance < 0.0:
+            raise ValueError("phase advance must be finite and non-negative")
+        object.__setattr__(self, "phase_advance_rad", advance)
+        if not isinstance(self.label, str) or not self.label:
+            raise ValueError("instruction label must be non-empty")
+        if self.phase_window is not None:
+            if len(self.phase_window) != 2:
+                raise ValueError("phase_window must contain start and end")
+            start, end = (float(v) for v in self.phase_window)
+            if not all(math.isfinite(v) and 0.0 <= v < _TAU for v in (start, end)):
+                raise ValueError("phase window endpoints must be in [0, 2*pi)")
+            object.__setattr__(self, "phase_window", (start, end))
+
+    def accepts_phase(self, phase_rad: float) -> bool:
+        if self.phase_window is None:
+            return True
+        start, end = self.phase_window
+        if start <= end:
+            return start <= phase_rad <= end
+        return phase_rad >= start or phase_rad <= end
+
+
+@dataclass(frozen=True, slots=True)
+class TwoIExecutionStep:
+    instruction: TwoIInstruction
+    phase: PhaseSnapshot
+    before: tuple[TwoIElement, TwoIElement]
+    after: tuple[TwoIElement, TwoIElement]
+
+
+@dataclass(frozen=True, slots=True)
+class TwoIExecutionTrace:
+    initial_state: tuple[TwoIElement, TwoIElement]
+    final_state: tuple[TwoIElement, TwoIElement]
+    steps: tuple[TwoIExecutionStep, ...]
+    status: ReturnStatus
+    initial_unwrapped_phase_rad: float
+    final_unwrapped_phase_rad: float
+
+
+class TwoIInterpreter:
+    """Phase-addressed exact interpreter over the 120-element group."""
+
+    def __init__(self, instructions: Sequence[TwoIInstruction]):
+        self.instructions = tuple(instructions)
+        addresses = [item.address for item in self.instructions]
+        if len(addresses) != len(set(addresses)):
+            raise ValueError("instruction addresses must be unique")
+
+    def execute(
+        self,
+        initial_state: tuple[TwoIElement, TwoIElement],
+        clock: PhaseClock,
+    ) -> TwoIExecutionTrace:
+        if (
+            len(initial_state) != 2
+            or not all(isinstance(value, TwoIElement) for value in initial_state)
+        ):
+            raise TypeError("2I machine state must contain exactly two TwoIElement registers")
+        left, right = initial_state
+        initial_phase = clock.unwrapped_phase_rad
+        steps: list[TwoIExecutionStep] = []
+        status = ReturnStatus.ACCEPT
+
+        for instruction in self.instructions:
+            phase = clock.snapshot(instruction.address)
+            if not instruction.accepts_phase(phase.phase_rad):
+                status = ReturnStatus.DEFER
+                break
+            before = (left, right)
+
+            def apply(value: TwoIElement) -> TwoIElement:
+                result = instruction.transform(value, phase)
+                if not isinstance(result, TwoIElement):
+                    raise TypeError("2I transform must return TwoIElement")
+                return result
+
+            left, right = feistel_round(left, right, apply)
+            steps.append(TwoIExecutionStep(
+                instruction, phase, before, (left, right)
+            ))
+            clock.advance(instruction.phase_advance_rad)
+
+        return TwoIExecutionTrace(
+            initial_state, (left, right), tuple(steps), status,
+            initial_phase, clock.unwrapped_phase_rad,
+        )
+
+    @staticmethod
+    def reverse(
+        trace: TwoIExecutionTrace, *, clock: PhaseClock | None = None
+    ) -> tuple[TwoIElement, TwoIElement]:
+        """Exactly uncompute the finite trace and optionally restore phase."""
+        left, right = trace.final_state
+        for step in reversed(trace.steps):
+            instruction, phase = step.instruction, step.phase
+
+            def apply(value: TwoIElement) -> TwoIElement:
+                result = instruction.transform(value, phase)
+                if not isinstance(result, TwoIElement):
+                    raise TypeError("2I transform must return TwoIElement")
+                return result
+
+            left, right = feistel_inverse(left, right, apply)
+        if clock is not None:
+            if not math.isclose(
+                clock.unwrapped_phase_rad, trace.final_unwrapped_phase_rad,
+                rel_tol=0.0, abs_tol=1e-12,
+            ):
+                raise ValueError("phase clock does not match the trace's final phase")
+            clock.unwrapped_phase_rad = trace.initial_unwrapped_phase_rad
         return left, right
 
 
@@ -705,7 +908,9 @@ __all__ = [
     "DriftContract", "ExecutionStep", "ExecutionTrace", "PhaseClock",
     "PhaseSnapshot", "Quaternion", "QuaternionLike", "ReturnAssessment",
     "ReturnStatus", "TripletInstruction", "TripletInterpreter",
-    "TwoIElement", "VibrationInnovation", "assess_return", "derive_innovation",
-    "estimate_local_amplification", "feistel_inverse", "feistel_round",
+    "TwoIElement", "TwoIInstruction", "TwoIExecutionStep", "TwoIExecutionTrace",
+    "TwoIInterpreter", "VibrationInnovation", "assess_return", "derive_innovation",
+    "derive_innovation_from_feature_frame", "estimate_local_amplification",
+    "feistel_inverse", "feistel_round",
     "quaternion_pair_to_iq", "two_i_group", "two_i_multiplication_table",
 ]
