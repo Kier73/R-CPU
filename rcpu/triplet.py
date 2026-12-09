@@ -575,6 +575,11 @@ class VibrationInnovation:
     channel_id: int | None = None
     timestamp_ns: int | None = None
 
+    @property
+    def s3_uncertainty_bound_rad(self) -> float:
+        """Half-angle uncertainty for the canonical S3 lift of an SO3 innovation."""
+        return 0.5 * self.uncertainty_bound_rad
+
 
 def derive_innovation(
     previous_orientation: Quaternion,
@@ -1020,14 +1025,15 @@ class ProgramInstruction:
         object.__setattr__(self, "gain_rad", gain)
         if not isinstance(self.contract, DriftContract):
             raise TypeError("contract must be a DriftContract")
-        # Bound the scalar-coordinate shift over the selected quaternion metric.
-        # The S3 chord bound is 2*sin(e/2); the SO3 lift bound is 2*sin(e/4).
-        if self.contract.metric is QuaternionMetric.SO3:
-            minimum_guard = 2.0 * math.sin(self.contract.max_input_error_rad / 4.0)
-            no_branch_bound = 2.0 * math.pi / 3.0
-        else:
-            minimum_guard = 2.0 * math.sin(self.contract.max_input_error_rad / 2.0)
-            no_branch_bound = math.pi / 3.0
+        if (
+            opcode is QuaternionOpcode.HEMISPHERE_SELECT
+            and self.contract.metric is not QuaternionMetric.S3
+        ):
+            raise ValueError("HEMISPHERE_SELECT is sign-sensitive and requires an S3 drift contract")
+        # For S3 geodesic uncertainty e, the exact worst-case change in any
+        # quaternion coordinate is the chord length 2*sin(e/2).
+        minimum_guard = 2.0 * math.sin(self.contract.max_input_error_rad / 2.0)
+        no_branch_bound = math.pi / 3.0
         if opcode is QuaternionOpcode.HEMISPHERE_SELECT and minimum_guard >= 1.0:
             raise ValueError(
                 f"hemisphere selection cannot be bounded for input error >= {no_branch_bound} radians"
