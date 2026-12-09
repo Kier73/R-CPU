@@ -246,11 +246,14 @@ A measured physical residual is retained, not assumed to cancel. If an instructi
 - derive_innovation(), derive_innovation_from_feature_frame(): grounded prediction versus measured vibration, including the PSA bridge.
 - estimate_local_amplification(), estimate_feistel_round_amplification(): finite-difference F-only and complete-round sensitivity.
 
-Run the regression suite:
+Run the regression suite and synthetic Triplet demonstration:
 
 ~~~bash
 python -m unittest discover -s tests -v
+python -m rcpu.triplet_demo
 ~~~
+
+The console entry point `rcpu-triplet-demo` runs the same demonstration after package installation.
 
 ## 12. Next falsifiable physical experiment
 
