@@ -6,12 +6,12 @@ R-CPU explores a different computational boundary from a conventional instructio
 
 > A physical medium supplies observations; a separate semantic and authority path decides whether those observations may change accepted computational state.
 
-The repository now contains a Tier 0 complex-baseband simulator, an evidence-refusal gate, an in-memory lineage coordinator, a thin Signal8 representation bridge, Tier 1 host-probe / acoustic-wave-generation utilities, and regression tests.
+The repository now contains a Tier 0 complex-baseband simulator with channel drift and noise-derived uncertainty, pilot-based channel estimation and equalization, an evidence-refusal gate, an in-memory lineage coordinator, a thin Signal8 representation bridge, a Tier 1 acoustic QPSK demodulation / optional live loopback receive path, passive thermal capture / RC baseline utilities, a Tier 4 Virtual Layer / E-CPU authority bridge, and regression tests.
 
 ## Architecture
 
 1. **Physical substrate:** emitters and a measured medium produce complex IQ observations.
-2. **Signal interpretation:** the observation is checked against an explicit signal constellation and refusal policy.
+2. **Signal interpretation:** pilot-based equalization and the refusal gate check observations against an explicit signal constellation and conservative uncertainty policy.
 3. **Semantic execution:** an admitted symbol can be presented to a Virtual Layer / E-CPU computation as an input.
 4. **Receiver authority:** accepted state changes, durable effects, signatures, quorum certificates and recovery belong to the existing receiver-owned authority systems.
 
@@ -19,13 +19,20 @@ R-CPU intentionally does not implement a second ISA, durable consensus engine, o
 
 ## Implemented signal law
 
-For symbol tick t, the Tier 0 simulator computes
+For symbol tick t, the Tier 0 simulator evolves medium gain and phase state
 
-    y[t] = sum_i (g_i exp(j phi_i) x[i,t] + r_i exp(j psi_i) y[t-1]) + n[t]
+    phi_med[t] = phi_med[t-1] + delta_phi + eta_phi[t]
+    g_med[t]   = g_med[t-1] * exp(alpha_g + eta_g[t])
 
-where g and phi are direct-path gain and phase, r and psi describe an optional one-tick echo, and n is complex Gaussian noise. The simulator advances ticks once and contiguously after its initial tick; staged bursts cannot be skipped, and a returned tick cannot be changed or re-observed.
+and computes
 
-The observation envelope also carries an optional non-negative IQ uncertainty radius epsilon. This is a calibrated Euclidean error bound supplied by a real driver; the Tier 0 simulator defaults to zero measurement uncertainty because its noisy sample is the exact output of the software model.
+    d_i[t] = g_med[t] exp(j phi_med[t]) * g_i exp(j phi_i) x[i,t]
+    s[t]   = sum_i d_i[t] + sum_i r_i exp(j psi_i) d_i[t-1] + r_med exp(j psi_med) s[t-1]
+    y[t]   = s[t] + n[t]
+
+where g and phi are direct-path gain and phase, r and psi describe one-tick multipath echoes (which persist across silent ticks), and n is complex Gaussian noise with per-axis standard deviation sigma. The simulator advances ticks once and contiguously after its initial tick; staged bursts cannot be skipped, and a returned tick cannot be changed or re-observed.
+
+The observation envelope carries a non-negative IQ uncertainty radius epsilon. For complex AWGN with per-axis standard deviation sigma, the Tier 0 simulator reports a Rayleigh-calibrated uncertainty radius epsilon = k * sigma (default k = 3.0, covering 1 - exp(-k^2 / 2) ~= 98.89% of 2D noise realizations), which collapses to 0.0 only when sigma = 0.0.
 
 The unit-energy QPSK symbols are
 
@@ -40,6 +47,20 @@ For configured exact quorum q, ideal constructive targets are q Qk. The gate req
 
 Fewer than q distinct source labels yield INSUFFICIENT_QUORUM; more than q, destructive interference, and off-lattice samples yield CONFLICT. Source labels are claims inside the observation envelope, not authenticated identities. A real receiver must bind physical sources to independently trusted identities before treating them as a security quorum.
 
+## Pilot-based channel estimation and equalization
+
+The `rcpu.channel_est` module estimates an unknown flat-fading complex channel from known pilot targets `x_k` and measured observations `y_k`:
+
+    h_hat     = (sum_k conj(x_k) * y_k) / (sum_k |x_k|^2)
+    r_k       = y_k - h_hat * x_k
+    sigma_hat = sqrt(sum_k |r_k|^2 / (2 * (M - 1)))       (M >= 2 pilots)
+
+By default at least 2 pilots are required so residual variance has at least 2 real degrees of freedom and a 1-pilot exact fit cannot falsely claim zero noise. Equalizing an observation `z_hat = y / h_hat` propagates both pre-equalization noise and channel-estimate uncertainty (plus optional per-tick drift margin) into a conservative post-equalization `uncertainty_radius`:
+
+    eps_eq = (eps_n + eps_h_eff * |z_hat|) / (|h_hat| - eps_h_eff)
+
+When effective channel uncertainty reaches `|h_hat|`, the channel is unidentifiable and equalization either raises `ChannelEstimationError` (`strict=True`) or outputs an observation whose uncertainty radius forces downstream refusal (`strict=False`). `PilotChannelTracker` maintains a sliding pilot window for drifting channels.
+
 ## Signal8 correspondence
 
 R-CPU's four QPSK phase positions are the odd eighth-turn coordinates in the Virtual Layer's Signal8 algebra:
@@ -51,17 +72,35 @@ R-CPU's four QPSK phase positions are the odd eighth-turn coordinates in the Vir
 | Q2 | 5 | 225 degrees |
 | Q3 | 7 | 315 degrees |
 
-The rcpu.signal8 module contains only this mapping and an observation adapter. It does not duplicate Signal8 arithmetic or observer reframing. The signal8_components function preserves measured phase without snapping it to a constellation symbol and keeps amplitude / observation provenance separately. A calibrated phase_error_bound must be supplied by the caller. The components can construct the Virtual Layer's existing SignalPhasorValue when its class is supplied:
+The rcpu.signal8 module contains only this mapping and an observation adapter. It does not duplicate Signal8 arithmetic or observer reframing. The signal8_components function preserves measured phase without snapping it to a constellation symbol and keeps amplitude / observation provenance separately. When an observation carries a positive IQ uncertainty radius epsilon > 0, the adapter derives a conservative phase-error bound asin(epsilon / |y|) when the uncertainty disk excludes the origin (or pi radians when epsilon >= |y|); an explicitly supplied calibration bound must be at least this large. When epsilon == 0, the caller must supply `phase_error_bound` explicitly so unknown phase error is never silently treated as zero. The components can construct the Virtual Layer's existing SignalPhasorValue when its class is supplied:
 
     components.to_virtual_layer_value(SignalPhasorValue)
 
-The Signal8 backend remains the source of truth for observer reframing, phasor arithmetic and three-valued branch semantics. The adapter derives a conservative phase-error bound asin(epsilon / |y|) when the uncertainty disk excludes the origin; an explicitly supplied calibration bound must be at least this large. A disk that reaches the origin has no useful bounded phase and yields a pi-radian bound.
+The Signal8 backend remains the source of truth for observer reframing, phasor arithmetic and three-valued branch semantics.
+
+## Acoustic QPSK receive path
+
+The `rcpu.acoustic` module implements a pure-stdlib QPSK acoustic transmit/receive pipeline plus an optional live loopback capture path:
+
+- **Offline WAV and PCM loopback (`AcousticCaptureSubstrate`, `load_acoustic_wav_substrate`, `demodulate_qpsk_wav`):** supports both plain WAV files generated by `rcpu.tier1_probe.generate_acoustic_qpsk_wav` and pilot-framed packets (`generate_framed_qpsk_wav`, defaulting to the 6-symbol aperiodic low-sidelobe preamble `DEFAULT_PILOT_PREAMBLE = ("Q0", "Q0", "Q1", "Q3", "Q2", "Q1")` to avoid periodic 1-symbol sync slips). Uses a single-pass complex baseband prefix sum for phase-invariant matched-filter frame synchronization (`find_frame_start`, rejecting dead/silent buffers below `min_sync_score`), exact 2x2 OLS quadrature demodulation (`demodulate_symbol_window`), in-symbol residual noise + split-half drift bounds, and pilot channel equalization (`rcpu.channel_est`). Multi-channel WAVs raise `AcousticCaptureError` by default unless a 0-based `channel` is explicitly selected. Offline captures always report `is_live_capture=False` in metadata and never claim live acoustic loopback.
+- **Optional live speaker-to-microphone capture (`list_audio_devices`, `capture_live_acoustic_loopback`, `rcpu.acoustic_experiment`):** lazily imports optional `sounddevice` and `numpy` (core `rcpu` remains zero-dependency), runs concurrent `sounddevice.playrec` transmission and capture with leading stream-warmup silence (`capture_lead_s`, default `0.40` s to absorb OS microphone fade-in transients) and trailing capture padding (`capture_tail_s`, default `0.65` s to absorb Windows MME ~0.41 s round-trip latency without truncating the received frame), records physical input/output device and host-API provenance with `is_live_capture=True`, and saves raw captured WAVs + SHA-256 manifests for auditable offline replay. See [`docs/ACOUSTIC_LOOPBACK_EXPERIMENT.md`](docs/ACOUSTIC_LOOPBACK_EXPERIMENT.md) for measured Windows 11 physical loopback results, DSP suppression thresholds, and refusal controls.
+
+## Tier 4 Virtual Layer and E-CPU authority bridge
+
+The `rcpu.vl_bridge` module connects R-CPU observations to the sibling Virtual Layer (`vl.authority`, `vl.signal`) and E-CPU (`mailcpu.observation`) authority paths via dependency injection (zero mandatory dependencies):
+
+- `VirtualLayerAuthorityBridge.admit_observation` evaluates:
+  1. `QAMRefusalGate` (signal quorum + open disk + closed uncertainty ball),
+  2. `rcpu.signal8` + optional `vl.signal.Signal8Backend.observe_symbol` (Voronoi ambiguity check and observer-covariant coordinate verification),
+  3. `vl.authority.ReceiverHypervisor` (requires `EpistemicStatus.CERTIFIED_GROUND`, admitted ground fingerprint, and cost within receiver ceiling),
+  4. `vl.authority.EffectLedger.execute_idempotent` (serialized under a bridge lock with pre-WAL CAS and quorum membership checks to prevent stranded uncommitted intents), optional `vl.authority.Ed25519QuorumCluster` (cryptographic `2q > N` authority quorum, returned as a deeply immutable certificate on receipts), and `vl.authority.CasQuantumRegister` (monotonic CAS epoch advance).
+- `to_ecpu_phase_observation` projects an `AUTHORIZED` R-CPU decision (`Q0`–`Q3`) into E-CPU's `mailcpu.observation.PhaseObservation`.
 
 ## State transition and limits
 
 RCPUCoordinator provides a process-local example of evidence-gated state mutation. It uses a lock, optional predecessor / generation checks, and an in-memory observation-digest replay cache. A refused observation leaves registers, generation and high-water digest unchanged. The QAM gate admits only when the complete closed uncertainty ball is strictly contained in one acceptance disk; uncertainty intersecting the destructive null zone or a target boundary is refused.
 
-The cache is lost on restart and is not durable replay protection. The coordinator does not authenticate source labels or persist effects. Production integration must use the existing Virtual Layer receiver-owned authority, write-ahead effect ledger, compare-and-swap state and quorum / continuity contracts. Signal agreement and authority quorum are different concepts:
+The in-memory coordinator cache is lost on restart and is not durable replay protection. The coordinator does not authenticate source labels or persist effects. Production integration must use `VirtualLayerAuthorityBridge` backed by the existing Virtual Layer receiver-owned authority, write-ahead effect ledger, compare-and-swap state and quorum / continuity contracts. Signal agreement and authority quorum are different concepts:
 
 - **Signal quorum:** a configured number of distinct source labels contributed to one measured composite.
 - **Authority quorum:** trusted, independently admitted authorities certify a state transition under a persistent lineage.
@@ -70,17 +109,17 @@ The cache is lost on restart and is not durable replay protection. The coordinat
 
 | Tier | Status | Scope |
 |---|---|---|
-| 0 | Implemented | Deterministic software IQ simulation and refusal-gated state demo |
-| 1 | Partial utilities | Passive thermal/CPU capture, replay and RC baseline; thermal/RAPL probes and QPSK WAV generation; no microphone capture / decoder |
+| 0 | Implemented | Deterministic software IQ simulation with drift, persistent echoes, Rayleigh uncertainty, pilot channel estimation, and refusal-gated state demo |
+| 1 | Implemented (offline & single-host live loopback verified) | Passive thermal/CPU capture, replay and RC baseline; QPSK WAV generation, pilot-synchronized acoustic demodulator / equalizer, `sounddevice` live speaker-to-mic loopback driver, and archived Windows 11 empirical WAVs + Tier 4 replay (`docs/ACOUSTIC_LOOPBACK_EXPERIMENT.md`) |
 | 2 | Proposed | Independently controlled physical emitters and receivers |
 | 3 | Proposed | Calibrated heterogeneous physical domains |
-| 4 | Proposed | Receiver-authorized E-CPU / Virtual Layer integration |
+| 4 | Implemented (integration bridge) | `rcpu.vl_bridge` wiring into Virtual Layer `Signal8Backend`, `ReceiverHypervisor`, `EffectLedger`, `CasQuantumRegister`, `Ed25519QuorumCluster`, and E-CPU `PhaseObservation` |
 
-No physical acoustic or RF computation, hardware attestation, distributed consensus, or performance advantage is claimed by the current Tier 0 implementation.
+No physical RF computation, hardware attestation, distributed network consensus, or performance advantage is claimed by the current implementation. Live acoustic loopback behavior depends on physical speaker/microphone hardware and room acoustics and is verified separately from offline WAV tests.
 
 ## Install and run
 
-Python 3.10 or newer; no runtime dependencies.
+Python 3.10 or newer; no mandatory runtime dependencies (`sounddevice` and `numpy` are optional for live audio loopback).
 
     python -m pip install -e .
     python -m rcpu.demo
@@ -91,18 +130,24 @@ The demo exercises constructive agreement, destructive cancellation and off-latt
 ## Repository layout
 
 - rcpu/address_space.py — domain registry and observation envelope
-- rcpu/sim_iq.py — deterministic IQ channel simulator
+- rcpu/sim_iq.py — deterministic IQ channel simulator (drift, echoes, Rayleigh uncertainty)
+- rcpu/channel_est.py — pilot-based channel estimator, equalizer and sliding tracker
 - rcpu/qam_gate.py — exact-count quorum and refusal gate
 - rcpu/signal8.py — Virtual Layer Signal8 representation bridge
+- rcpu/acoustic.py — QPSK acoustic demodulator, pilot sync, WAV substrate and optional live loopback
+- rcpu/acoustic_experiment.py — reproducible live acoustic loopback capture battery and SHA-256-verified offline/Tier-4 replay
+- rcpu/vl_bridge.py — Tier 4 Virtual Layer authority & E-CPU observation bridge
 - rcpu/coordinator.py — in-memory evidence-gated state transition
 - rcpu/tier1_probe.py — host probes and acoustic WAV generator
 - rcpu/thermal.py — passive thermal capture, integrity-checked replay and RC baseline
+- docs/ACOUSTIC_LOOPBACK_EXPERIMENT.md — live speaker-to-microphone empirical results, hardware/DSP findings, and evidence limits
 - docs/THERMAL_MEMORY_EXPERIMENT.md — capture protocol and evidence limits
+- artifacts/empirical_acoustic/ — archived raw captured WAVs and SHA-256 manifest from live Windows 11 loopback
 - tests/ — regression tests
 
 ## Next falsifiable construction
 
-Implement a real capture path for one declared physical medium. The first acceptance test should independently transmit a known QPSK sequence, capture raw samples, estimate carrier / phase / amplitude and a conservative phase-error bound, and refuse any observation whose uncertainty region crosses a decision boundary. The capture driver must report its physical interface and calibration provenance; a generated WAV file alone is not evidence of loopback reception.
+Extend from single-host acoustic loopback (shared DAC/ADC clock domain) to an independent two-host speaker-to-microphone acoustic link with real crystal clock skew (CFO), verify `PilotChannelTracker` continuous phase tracking and refusal behavior under physical room occlusion/movement, and bind independent physical emitters to cryptographically authenticated identities before feeding `VirtualLayerAuthorityBridge`.
 
 
 ## PSA-0.1 cross-modal feature and state layer

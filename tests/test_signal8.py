@@ -72,6 +72,22 @@ class Signal8BridgeTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             signal8_components(obs, phase_error_bound=0.01)
 
+    def test_uncertainty_reaching_origin_yields_pi_phase_bound(self) -> None:
+        obs = observation(math.pi / 4, amplitude=1.0, uncertainty_radius=1.0)
+        components = signal8_components(obs)
+        self.assertAlmostEqual(components.phase_error_bound, math.pi)
+        with self.assertRaises(ValueError):
+            signal8_components(obs, phase_error_bound=math.pi / 2)
+
+    def test_zero_iq_uncertainty_requires_explicit_phase_error_bound(self) -> None:
+        obs = observation(math.pi / 4, amplitude=2.0, uncertainty_radius=0.0)
+        with self.assertRaises(ValueError):
+            signal8_components(obs)
+        explicit = signal8_components(obs, phase_error_bound=0.0)
+        self.assertEqual(explicit.phase_error_bound, 0.0)
+        with self.assertRaises(ValueError):
+            signal8_components(obs, phase_error_bound=True)  # type: ignore[arg-type]
+
     def test_zero_sample_has_no_signal8_phase(self) -> None:
         zero = PhysicalObservation(
             domain="test.iq",
