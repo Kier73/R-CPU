@@ -274,7 +274,10 @@ class DeclarativeProgramTests(unittest.TestCase):
         )
         phase = PhaseClock(0.0).snapshot(4)
         self.assertEqual(instruction.apply(positive, phase), positive)
-        self.assertEqual(instruction.apply(negative, phase), negative)
+        self.assertEqual(
+            instruction.apply(negative, phase),
+            Quaternion(0.0, 1.0, 0.0, 0.0),
+        )
 
     def test_explicit_branch_guard_cannot_understate_contract_uncertainty(self) -> None:
         contract = DriftContract(

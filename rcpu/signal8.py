@@ -51,6 +51,10 @@ class Signal8Components:
             raise ValueError("phasor must have unit magnitude")
         if type(self.observer) is not int or self.observer not in _VALID_OBSERVERS:
             raise ValueError("observer must be one of 1, 3, 5, 7")
+        if isinstance(self.phase_error_bound, bool):
+            raise ValueError("phase_error_bound must be a finite number in [0, pi], not bool")
+        if isinstance(self.amplitude, bool):
+            raise ValueError("amplitude must be a finite positive number, not bool")
         error = float(self.phase_error_bound)
         amplitude = float(self.amplitude)
         if not math.isfinite(error) or not 0.0 <= error <= math.pi:
@@ -79,18 +83,27 @@ def signal8_components(
     """Normalize IQ into Signal8 shape without snapping measured phase.
 
     The Euclidean IQ error radius induces a conservative angular bound
-    asin(radius / magnitude) while the uncertainty disk excludes the origin.
-    A caller may supply a larger calibration bound, but not a smaller one.
-    Amplitude and observation provenance remain separate; measured phase is
-    never snapped to an accepted QPSK symbol by this adapter.
+    asin(radius / magnitude) while the uncertainty disk excludes the origin
+    (or pi radians when the disk reaches the origin). A caller may supply a
+    larger calibration bound, but not a smaller one. When the observation
+    carries zero IQ uncertainty radius, the caller must explicitly supply
+    ``phase_error_bound`` so unknown phase error is never silently treated as
+    zero. Amplitude and observation provenance remain separate; measured phase
+    is never snapped to an accepted QPSK symbol by this adapter.
     """
     if observation.magnitude <= 0.0:
         raise ValueError("zero-magnitude observation has no defined phasor")
     ratio = observation.uncertainty_radius / observation.magnitude
     derived_bound = math.pi if ratio >= 1.0 else math.asin(ratio)
     if phase_error_bound is None:
+        if observation.uncertainty_radius == 0.0:
+            raise ValueError(
+                "phase_error_bound must be supplied when observation.uncertainty_radius is zero"
+            )
         phase_error_bound = derived_bound
     else:
+        if isinstance(phase_error_bound, bool):
+            raise ValueError("phase_error_bound must be a finite number in [0, pi], not bool")
         phase_error_bound = float(phase_error_bound)
         if not math.isfinite(phase_error_bound) or not 0.0 <= phase_error_bound <= math.pi:
             raise ValueError("phase_error_bound must be finite and within [0, pi]")

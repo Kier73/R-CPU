@@ -358,11 +358,18 @@ class Quaternion:
         """Geodesic distance on S3; unlike angular_distance, q and -q differ."""
         self.require_unit()
         other.require_unit()
-        inner = (
-            self.w * other.w + self.x * other.x
-            + self.y * other.y + self.z * other.z
+        dw = self.w - other.w
+        dx = self.x - other.x
+        dy = self.y - other.y
+        dz = self.z - other.z
+        sw = self.w + other.w
+        sx = self.x + other.x
+        sy = self.y + other.y
+        sz = self.z + other.z
+        return 2.0 * math.atan2(
+            math.sqrt(dw * dw + dx * dx + dy * dy + dz * dz),
+            math.sqrt(sw * sw + sx * sx + sy * sy + sz * sz),
         )
-        return math.acos(min(1.0, max(-1.0, inner)))
 
     def s3_log_vector(self) -> tuple[float, float, float]:
         """Geodesic logarithm at identity without quotienting q and -q."""
