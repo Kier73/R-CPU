@@ -41,6 +41,17 @@ an explicit quantization/admission proof.
 The shared structural-rank implementation is in
 [In-Formation-Space](https://github.com/Kier73/In-Formation-Space/tree/bsd-structural-transfer-20261220/experiments/bsd-structural-transfer).
 
+## Executable finite-window experiment
+
+The branch adds `rcpu/phase_evidence.py`, which learns a finite transition
+lookup keyed by `(phase_bin, state)` and compares it with a state-only baseline.
+Conflicting successors are marked ambiguous; held-out scoring reports unresolved
+transitions separately from incorrect resolved predictions. This is an exact
+integer-bin experiment, not a physical phase estimator or a claim about a
+continuous acoustic signal.
+
+Run it with `python -m unittest discover -s tests -p test_phase_evidence.py -v`.
+
 ## Success criterion
 
 The experiment succeeds only if phase-conditioned models improve held-out
