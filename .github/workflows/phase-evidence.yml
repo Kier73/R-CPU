@@ -1,0 +1,27 @@
+name: Phase-conditioned transition evidence
+on:
+  push:
+    branches: [main, bsd-structural-transfer-20261220]
+    paths:
+      - 'rcpu/phase_evidence.py'
+      - 'tests/test_phase_evidence.py'
+      - '.github/workflows/phase-evidence.yml'
+  pull_request:
+    paths:
+      - 'rcpu/phase_evidence.py'
+      - 'tests/test_phase_evidence.py'
+      - '.github/workflows/phase-evidence.yml'
+  workflow_dispatch:
+
+jobs:
+  phase-evidence:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install R-CPU
+        run: python -m pip install -e .
+      - name: Test finite phase-conditioned transition model
+        run: python -m unittest discover -s tests -p test_phase_evidence.py -v
