@@ -1,0 +1,254 @@
+{
+  "compatibility": {
+    "envelope_schema": "vl.capability-envelope.v1",
+    "platforms": [
+      "windows",
+      "linux",
+      "darwin"
+    ],
+    "python": ">=3.11"
+  },
+  "dependencies": [],
+  "executable_artifacts": [
+    {
+      "entrypoint": "rcpu.capability_entrypoints:run_reversible_triplet_compiler",
+      "id": "rcpu_triplet_compiler_callable",
+      "kind": "python_callable",
+      "path": "rcpu/capability_entrypoints.py",
+      "pythonpath": [
+        "."
+      ],
+      "sha256": "c40d96513590e9f9564a40c2af98438cb2d9e10e87f690f735e6b1f0c64ceb40"
+    },
+    {
+      "entrypoint": [
+        "{python}",
+        "-m",
+        "rcpu.capability_entrypoints",
+        "rcpu.reversible-triplet-compiler"
+      ],
+      "id": "rcpu_triplet_compiler_cli",
+      "kind": "cli_command",
+      "path": "rcpu/capability_entrypoints.py",
+      "pythonpath": [
+        "."
+      ],
+      "sha256": "c40d96513590e9f9564a40c2af98438cb2d9e10e87f690f735e6b1f0c64ceb40"
+    },
+    {
+      "entrypoint": "rcpu.triplet_compiler:TwoITripletCompiler",
+      "id": "rcpu_triplet_compiler_core",
+      "kind": "python_module",
+      "path": "rcpu/triplet_compiler.py",
+      "pythonpath": [
+        "."
+      ],
+      "sha256": "6d0e75571dfaf873083368d14625c00666457f811338221b2b4561bc3d9d274b"
+    }
+  ],
+  "identity": "rcpu.reversible-triplet-compiler",
+  "input_contract": {
+    "properties": {
+      "gates": {
+        "items": {
+          "type": "object"
+        },
+        "min_items": 1,
+        "type": "array"
+      },
+      "input_bits_list": {
+        "items": {
+          "items": {
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "type": "array"
+      },
+      "num_registers": {
+        "max": 64,
+        "min": 2,
+        "type": "integer"
+      },
+      "test_states": {
+        "items": {
+          "items": {
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "min_items": 1,
+        "type": "array"
+      }
+    },
+    "required": [
+      "num_registers",
+      "gates",
+      "test_states"
+    ],
+    "schema": "vl.contract.v1",
+    "type": "object"
+  },
+  "intention": {
+    "domain": "reversible-computation",
+    "goal": "Compile multi-gate reversible arithmetic, permutation, phase, Feistel, and Barrington Boolean-policy programs into exact 2I-Triplet streams and verify 0-loss forward/backward algebraic inversion.",
+    "operations": [
+      "compile_2i_triplet",
+      "verify_reversible_inversion",
+      "barrington_compile_2i"
+    ],
+    "tags": [
+      "rcpu",
+      "reversible",
+      "2i",
+      "triplet",
+      "quaternion",
+      "feistel",
+      "barrington",
+      "zero-loss"
+    ]
+  },
+  "invariants": [
+    {
+      "description": "Exact 0-loss inversion U^{-1}(U(x)) == x and U(U^{-1}(x)) == x",
+      "field": "exact_zero_loss",
+      "id": "inv.zero_loss",
+      "op": "eq",
+      "value": true
+    },
+    {
+      "description": "Zero exact Z[phi] coordinate error",
+      "field": "max_coordinate_error",
+      "id": "inv.zero_coord_err",
+      "op": "eq",
+      "value": 0
+    },
+    {
+      "description": "Explicitly marked software-verified algebra (no physical hardware claim)",
+      "field": "software_verified_only",
+      "id": "inv.honest_scope",
+      "op": "eq",
+      "value": true
+    },
+    {
+      "description": "Canonical program SHA-256 digest",
+      "field": "program_digest",
+      "id": "inv.program_digest",
+      "op": "sha256_hex"
+    },
+    {
+      "description": "Canonical verification SHA-256 digest",
+      "field": "verification_sha256",
+      "id": "inv.verification_sha256",
+      "op": "sha256_hex"
+    }
+  ],
+  "output_contract": {
+    "properties": {
+      "backward_roundtrip_passed": {
+        "min": 0,
+        "type": "integer"
+      },
+      "cases_tested": {
+        "min": 1,
+        "type": "integer"
+      },
+      "compiler_version": {
+        "type": "string"
+      },
+      "exact_zero_loss": {
+        "type": "boolean"
+      },
+      "forward_roundtrip_passed": {
+        "min": 0,
+        "type": "integer"
+      },
+      "forward_total_us": {
+        "min": 1,
+        "type": "integer"
+      },
+      "gate_count": {
+        "min": 1,
+        "type": "integer"
+      },
+      "inverse_total_us": {
+        "min": 1,
+        "type": "integer"
+      },
+      "max_coordinate_error": {
+        "min": 0,
+        "type": "integer"
+      },
+      "num_registers": {
+        "min": 2,
+        "type": "integer"
+      },
+      "program_digest": {
+        "max_length": 64,
+        "min_length": 64,
+        "type": "string"
+      },
+      "sample_outputs": {
+        "type": "array"
+      },
+      "software_verified_only": {
+        "type": "boolean"
+      },
+      "status": {
+        "enum": [
+          "verified",
+          "refused"
+        ],
+        "type": "string"
+      },
+      "verification_sha256": {
+        "max_length": 64,
+        "min_length": 64,
+        "type": "string"
+      }
+    },
+    "required": [
+      "status",
+      "software_verified_only",
+      "compiler_version",
+      "program_digest",
+      "verification_sha256",
+      "num_registers",
+      "gate_count",
+      "cases_tested",
+      "forward_roundtrip_passed",
+      "backward_roundtrip_passed",
+      "exact_zero_loss",
+      "max_coordinate_error",
+      "forward_total_us",
+      "inverse_total_us",
+      "sample_outputs"
+    ],
+    "schema": "vl.contract.v1",
+    "type": "object"
+  },
+  "provenance": {
+    "author": "Kier73 <kier73research@gmail.com>",
+    "created_at": "2026-12-29T16:10:00Z",
+    "digest_algorithm": "sha256",
+    "envelope_sha256": "80885295849ae79d097a65e21cbba64d3f132218f2d5a404473be26f95ec3ed5",
+    "source_repository": "R-CPU-main"
+  },
+  "resource_requirements": {
+    "deterministic": true,
+    "max_memory_bytes": 67108864,
+    "max_wall_seconds": 20,
+    "network_policy": "none"
+  },
+  "schema": "vl.capability-envelope.v1",
+  "source_repository": "R-CPU-main",
+  "source_revision": "5ad4b25df12d26ac952b36a635303191536c7ef0",
+  "verification_evidence": {
+    "failed_count": 0,
+    "passed": true,
+    "protocol": "Exact 2I reversible compiler + exhaustive Barrington AST + 64-state 0-loss roundtrip suite",
+    "status": "verified",
+    "suite": "tests/test_triplet_compiler_and_belnap_gate.py"
+  },
+  "version": "1.0.0"
+}

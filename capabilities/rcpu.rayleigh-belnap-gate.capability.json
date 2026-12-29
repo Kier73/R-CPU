@@ -1,0 +1,225 @@
+{
+  "compatibility": {
+    "envelope_schema": "vl.capability-envelope.v1",
+    "platforms": [
+      "windows",
+      "linux",
+      "darwin"
+    ],
+    "python": ">=3.11"
+  },
+  "dependencies": [],
+  "executable_artifacts": [
+    {
+      "entrypoint": "rcpu.capability_entrypoints:run_rayleigh_belnap_gate",
+      "id": "rcpu_rayleigh_belnap_callable",
+      "kind": "python_callable",
+      "path": "rcpu/capability_entrypoints.py",
+      "pythonpath": [
+        "."
+      ],
+      "sha256": "c40d96513590e9f9564a40c2af98438cb2d9e10e87f690f735e6b1f0c64ceb40"
+    },
+    {
+      "entrypoint": [
+        "{python}",
+        "-m",
+        "rcpu.capability_entrypoints",
+        "rcpu.rayleigh-belnap-gate"
+      ],
+      "id": "rcpu_rayleigh_belnap_cli",
+      "kind": "cli_command",
+      "path": "rcpu/capability_entrypoints.py",
+      "pythonpath": [
+        "."
+      ],
+      "sha256": "c40d96513590e9f9564a40c2af98438cb2d9e10e87f690f735e6b1f0c64ceb40"
+    },
+    {
+      "entrypoint": "rcpu.belnap_gate:RayleighBelnapGate",
+      "id": "rcpu_belnap_gate_core",
+      "kind": "python_module",
+      "path": "rcpu/belnap_gate.py",
+      "pythonpath": [
+        "."
+      ],
+      "sha256": "5538ac25cc6831fbb9fec9ed859186a776eafbb6a0ecdc2ca5abb9168207e829"
+    }
+  ],
+  "identity": "rcpu.rayleigh-belnap-gate",
+  "input_contract": {
+    "properties": {
+      "acceptance_radius": {
+        "type": "number"
+      },
+      "combinator": {
+        "enum": [
+          "oplus",
+          "otimes",
+          "guard_and",
+          "guard_or"
+        ],
+        "type": "string"
+      },
+      "expected_quorum": {
+        "min": 1,
+        "type": "integer"
+      },
+      "expected_symbol": {
+        "type": "string"
+      },
+      "guarded_triplet_program": {
+        "type": "object"
+      },
+      "min_snr_db": {
+        "type": "number"
+      },
+      "null_conflict_radius": {
+        "type": "number"
+      },
+      "observation": {
+        "type": "object"
+      },
+      "observations": {
+        "items": {
+          "type": "object"
+        },
+        "type": "array"
+      },
+      "uncertainty_sigma": {
+        "type": "number"
+      }
+    },
+    "schema": "vl.contract.v1",
+    "type": "object"
+  },
+  "intention": {
+    "domain": "epistemic-signal-gating",
+    "goal": "Couple R-CPU Rayleigh uncertainty-ball SNR refusal geometry to lossless 4-valued Belnap-Dunn epistemic states (true, false, neither, conflict) aligned with VL-Math and VGI, optionally guarding reversible 2I-Triplet execution.",
+    "operations": [
+      "evaluate_rayleigh_belnap",
+      "fuse_belnap_observations",
+      "guard_reversible_triplet"
+    ],
+    "tags": [
+      "rcpu",
+      "rayleigh",
+      "snr",
+      "belnap-dunn",
+      "epistemic",
+      "refusal-gate",
+      "reversible",
+      "vl-math"
+    ]
+  },
+  "invariants": [
+    {
+      "description": "Software-verified epistemic gate (no physical RF authentication claim)",
+      "field": "software_verified_only",
+      "id": "inv.honest_scope",
+      "op": "eq",
+      "value": true
+    },
+    {
+      "description": "Canonical SHA-256 verdict digest",
+      "field": "verdict_digest",
+      "id": "inv.verdict_digest",
+      "op": "sha256_hex"
+    },
+    "Lossless Belnap-Dunn projection: (kleene3, conflict) is injective over {true, false, neither, conflict} and never collapses neither into conflict"
+  ],
+  "output_contract": {
+    "properties": {
+      "admitted": {
+        "type": "boolean"
+      },
+      "conflict": {
+        "type": "boolean"
+      },
+      "epistemic_status": {
+        "enum": [
+          "true",
+          "false",
+          "neither",
+          "conflict"
+        ],
+        "type": "string"
+      },
+      "kleene3": {
+        "enum": [
+          "true",
+          "false",
+          "unknown"
+        ],
+        "type": "string"
+      },
+      "refusal_reason": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "software_verified_only": {
+        "type": "boolean"
+      },
+      "status": {
+        "enum": [
+          "admitted",
+          "refused"
+        ],
+        "type": "string"
+      },
+      "verdict_digest": {
+        "max_length": 64,
+        "min_length": 64,
+        "type": "string"
+      },
+      "vlmath_status": {
+        "enum": [
+          "supportOnly",
+          "refutationOnly",
+          "neither",
+          "conflict"
+        ],
+        "type": "string"
+      }
+    },
+    "required": [
+      "status",
+      "software_verified_only",
+      "epistemic_status",
+      "vlmath_status",
+      "kleene3",
+      "conflict",
+      "admitted",
+      "refusal_reason",
+      "verdict_digest"
+    ],
+    "schema": "vl.contract.v1",
+    "type": "object"
+  },
+  "provenance": {
+    "author": "Kier73 <kier73research@gmail.com>",
+    "created_at": "2026-12-29T16:10:00Z",
+    "digest_algorithm": "sha256",
+    "envelope_sha256": "0b45ae7448fd0a173a7ef63a47d87f6d7f3ab849fb83b904069365d48686df43",
+    "source_repository": "R-CPU-main"
+  },
+  "resource_requirements": {
+    "deterministic": true,
+    "max_memory_bytes": 67108864,
+    "max_wall_seconds": 20,
+    "network_policy": "none"
+  },
+  "schema": "vl.capability-envelope.v1",
+  "source_repository": "R-CPU-main",
+  "source_revision": "5ad4b25df12d26ac952b36a635303191536c7ef0",
+  "verification_evidence": {
+    "failed_count": 0,
+    "passed": true,
+    "protocol": "Exhaustive Belnap-Dunn bilattice + 4-regime Rayleigh uncertainty-ball SNR + coupled reversible 2I execution tests",
+    "status": "verified",
+    "suite": "tests/test_triplet_compiler_and_belnap_gate.py"
+  },
+  "version": "1.0.0"
+}
