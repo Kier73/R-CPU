@@ -1,0 +1,5 @@
+rcpu/triplet_compiler.py text eol=lf
+rcpu/belnap_gate.py text eol=lf
+rcpu/capability_entrypoints.py text eol=lf
+tests/test_triplet_compiler_and_belnap_gate.py text eol=lf
+capabilities/*.capability.json text eol=lf
