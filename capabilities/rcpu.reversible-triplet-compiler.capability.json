@@ -226,7 +226,8 @@
       "sample_outputs"
     ],
     "schema": "vl.contract.v1",
-    "type": "object"
+    "type": "object",
+    "media_type": "application/json"
   },
   "provenance": {
     "author": "Kier73 <kier73research@gmail.com>",
