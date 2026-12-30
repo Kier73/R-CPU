@@ -204,7 +204,7 @@
     "author": "Kier73 <kier73research@gmail.com>",
     "created_at": "2026-12-29T16:10:00Z",
     "digest_algorithm": "sha256",
-    "envelope_sha256": "0b45ae7448fd0a173a7ef63a47d87f6d7f3ab849fb83b904069365d48686df43",
+    "envelope_sha256": "4bc4fdf6e179ad27c5259aea5eda5814e588f9e0285cbc8d2800ccf54be00971",
     "source_repository": "R-CPU-main"
   },
   "resource_requirements": {
