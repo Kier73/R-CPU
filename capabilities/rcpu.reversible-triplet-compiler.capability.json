@@ -136,11 +136,11 @@
     "created_at": "2026-12-29T16:10:00Z",
     "created_by": "Kier73 <kier73research@gmail.com>",
     "digest_algorithm": "sha256",
-    "envelope_sha256": "e86b2ea4ae9279fb3f6a75068191f61278d2303a1eeb14de8a7124a3e30e3d13",
+    "envelope_sha256": "b9e996c079e6f2fa48bcc4bbfb25109a1a1752d40406a371e4f02fda3996edd9",
     "lineage_kind": "atomic_peer",
     "parent_capabilities": [],
     "source_repository": "R-CPU",
-    "source_revision": "8f088c7a7d49e14d2c96b76e7f6fba6c91ec4f8b",
+    "source_revision": "8f088e2c3f834279fe366f13662732da3f5010e7",
     "supersedes": null
   },
   "resource_requirements": {
@@ -155,7 +155,7 @@
   },
   "schema": "vl.capability-envelope.v1",
   "source_repository": "R-CPU",
-  "source_revision": "8f088c7a7d49e14d2c96b76e7f6fba6c91ec4f8b",
+  "source_revision": "8f088e2c3f834279fe366f13662732da3f5010e7",
   "verification_evidence": {
     "checks_passed": 1,
     "evidence_digest": "f0d30ebb78a704dd9c77cdabadea05d0969f1515d797a727b404c1854ff5363e",
