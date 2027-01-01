@@ -6,8 +6,8 @@
       "linux",
       "windows"
     ],
-    "python": ">=3.11",
     "protocol_version": "vl.capability-envelope.v1",
+    "python": ">=3.11",
     "python_min": "3.11",
     "zero_float_wire": true
   },
@@ -51,20 +51,20 @@
   ],
   "identity": "rcpu.reversible-triplet-compiler",
   "input_contract": {
-    "schema": "vl.contract.v1",
-    "media_type": "application/json",
-    "required_fields": [
-      "gates",
-      "num_registers",
-      "test_states"
-    ],
     "field_types": {
       "gates": "list",
       "input_bits_list": "list",
       "num_registers": "int",
       "test_states": "list"
     },
-    "required_invariants": []
+    "media_type": "application/json",
+    "required_fields": [
+      "gates",
+      "num_registers",
+      "test_states"
+    ],
+    "required_invariants": [],
+    "schema": "vl.contract.v1"
   },
   "intention": {
     "domain": "reversible-computation",
@@ -93,7 +93,24 @@
     "inv.zero_loss"
   ],
   "output_contract": {
-    "schema": "vl.contract.v1",
+    "field_types": {
+      "backward_roundtrip_passed": "int",
+      "cases_tested": "int",
+      "compiler_version": "str",
+      "exact_zero_loss": "bool",
+      "forward_roundtrip_passed": "int",
+      "forward_total_us": "int",
+      "gate_count": "int",
+      "inverse_total_us": "int",
+      "max_coordinate_error": "int",
+      "num_registers": "int",
+      "program_digest": "str",
+      "sample_outputs": "list",
+      "software_verified_only": "bool",
+      "status": "str",
+      "verification_sha256": "str"
+    },
+    "guaranteed_invariants": [],
     "media_type": "application/json",
     "provided_fields": [
       "backward_roundtrip_passed",
@@ -112,66 +129,49 @@
       "status",
       "verification_sha256"
     ],
-    "field_types": {
-      "backward_roundtrip_passed": "int",
-      "cases_tested": "int",
-      "compiler_version": "str",
-      "exact_zero_loss": "bool",
-      "forward_roundtrip_passed": "int",
-      "forward_total_us": "int",
-      "gate_count": "int",
-      "inverse_total_us": "int",
-      "max_coordinate_error": "int",
-      "num_registers": "int",
-      "program_digest": "str",
-      "sample_outputs": "list",
-      "software_verified_only": "bool",
-      "status": "str",
-      "verification_sha256": "str"
-    },
-    "guaranteed_invariants": []
+    "schema": "vl.contract.v1"
   },
   "provenance": {
     "author": "Kier73 <kier73research@gmail.com>",
     "created_at": "2026-12-29T16:10:00Z",
-    "digest_algorithm": "sha256",
-    "envelope_sha256": "a647532f2d389439e75093ff8bbab054fcf42a7fcb359d1e869a6783e555b1e3",
-    "source_repository": "R-CPU",
-    "source_revision": "d7ea7845c2201d1f17ed5197129781e32531267f",
     "created_by": "Kier73 <kier73research@gmail.com>",
+    "digest_algorithm": "sha256",
+    "envelope_sha256": "ca912704ec34f82ecf85762075a2ae92f4689b2546643fe63bd0773c78526dbe",
     "lineage_kind": "atomic_peer",
     "parent_capabilities": [],
+    "source_repository": "R-CPU",
+    "source_revision": "d7ea7845c2201d1f17ed5197129781e32531267f",
     "supersedes": null
   },
   "resource_requirements": {
     "deterministic": true,
+    "external_packages": [],
     "max_memory_bytes": 67108864,
-    "max_wall_seconds": 20,
-    "network_policy": "none",
     "max_memory_mb": 64,
     "max_time_ms": 20000,
-    "network_required": false,
-    "external_packages": []
+    "max_wall_seconds": 20,
+    "network_policy": "none",
+    "network_required": false
   },
   "schema": "vl.capability-envelope.v1",
   "source_repository": "R-CPU",
   "source_revision": "d7ea7845c2201d1f17ed5197129781e32531267f",
   "verification_evidence": {
+    "checks_passed": 1,
+    "evidence_digest": "f0d30ebb78a704dd9c77cdabadea05d0969f1515d797a727b404c1854ff5363e",
     "failed_count": 0,
     "passed": true,
     "protocol": "Exact 2I reversible compiler + exhaustive Barrington AST + 64-state 0-loss roundtrip suite",
+    "result": "success",
+    "source_revision": "8ac7be639905e2454d7307fe96dac5e48c2aeb23",
     "status": "VERIFIED",
     "suite": "tests/test_triplet_compiler_and_belnap_gate.py",
-    "verifier": "GitHub Actions R-CPU tests",
-    "workflow": "R-CPU tests",
-    "workflow_run_id": 53084395014,
-    "source_revision": "8ac7be639905e2454d7307fe96dac5e48c2aeb23",
-    "result": "success",
-    "checks_passed": 1,
     "test_vectors": [
       "tests/test_triplet_compiler_and_belnap_gate.py"
     ],
-    "evidence_digest": "f0d30ebb78a704dd9c77cdabadea05d0969f1515d797a727b404c1854ff5363e"
+    "verifier": "GitHub Actions R-CPU tests",
+    "workflow": "R-CPU tests",
+    "workflow_run_id": 53084395014
   },
   "version": "1.0.0"
 }
