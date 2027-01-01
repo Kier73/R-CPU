@@ -84,13 +84,66 @@ def _obs_from_dict(raw: Mapping[str, Any], default_tick: int = 0) -> PhysicalObs
     )
 
 
+def _scaled_integer_parameter(
+    payload: Mapping[str, Any],
+    *,
+    integer_key: str,
+    legacy_key: str,
+    scale: int,
+    default: float,
+    minimum: int,
+    maximum: int,
+) -> float:
+    """Decode exact integer wire units while retaining the legacy internal float alias."""
+    if integer_key in payload:
+        raw = payload[integer_key]
+        if type(raw) is not int or not minimum <= raw <= maximum:
+            raise ValueError(f"{integer_key} must be an integer from {minimum} through {maximum}")
+        return raw / scale
+    if legacy_key in payload:
+        return float(payload[legacy_key])
+    return default
+
+
 def run_rayleigh_belnap_gate(payload: Mapping[str, Any]) -> dict[str, Any]:
     """Evaluate Rayleigh uncertainty-ball IQ observation(s) into lossless Belnap-Dunn 4-valued logic."""
     expected_quorum = int(payload.get("expected_quorum", 2))
-    acceptance_radius = float(payload.get("acceptance_radius", 0.45))
-    null_conflict_radius = float(payload.get("null_conflict_radius", 0.55))
-    min_snr_db = float(payload.get("min_snr_db", 6.0))
-    uncertainty_sigma = float(payload.get("uncertainty_sigma", 3.0))
+    acceptance_radius = _scaled_integer_parameter(
+        payload,
+        integer_key="acceptance_radius_ppm",
+        legacy_key="acceptance_radius",
+        scale=1_000_000,
+        default=0.45,
+        minimum=1,
+        maximum=1_000_000,
+    )
+    null_conflict_radius = _scaled_integer_parameter(
+        payload,
+        integer_key="null_conflict_radius_ppm",
+        legacy_key="null_conflict_radius",
+        scale=1_000_000,
+        default=0.55,
+        minimum=1,
+        maximum=1_000_000,
+    )
+    min_snr_db = _scaled_integer_parameter(
+        payload,
+        integer_key="min_snr_millidecibels",
+        legacy_key="min_snr_db",
+        scale=1_000,
+        default=6.0,
+        minimum=-120_000,
+        maximum=120_000,
+    )
+    uncertainty_sigma = _scaled_integer_parameter(
+        payload,
+        integer_key="uncertainty_sigma_milli",
+        legacy_key="uncertainty_sigma",
+        scale=1_000,
+        default=3.0,
+        minimum=1,
+        maximum=10_000,
+    )
     expected_symbol = payload.get("expected_symbol")
 
     qam_gate = QAMRefusalGate(
