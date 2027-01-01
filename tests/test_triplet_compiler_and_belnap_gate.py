@@ -332,6 +332,30 @@ class TestRayleighBelnapGateAndCoupledExecution(unittest.TestCase):
         self.assertEqual(res["epistemic_status"], "true")
         self.assertTrue(res["guarded_execution"]["exact_zero_loss_verified"])
 
+    def test_capability_entrypoint_accepts_exact_integer_scaled_thresholds(self):
+        t_q0 = QPSK_SYMBOLS["Q0"] * 2.0
+        payload = {
+            "observation": {
+                "raw_i": t_q0.real,
+                "raw_q": t_q0.imag,
+                "contributing_sources": ["tx_a", "tx_b"],
+                "uncertainty_radius": 0.05,
+            },
+            "expected_symbol": "Q0",
+            "acceptance_radius_ppm": 450_000,
+            "null_conflict_radius_ppm": 550_000,
+            "min_snr_millidecibels": 6_000,
+            "uncertainty_sigma_milli": 3_000,
+        }
+        result = run_rayleigh_belnap_gate(payload)
+        self.assertEqual(result["status"], "admitted")
+        self.assertEqual(result["epistemic_status"], "true")
+
+        invalid = dict(payload)
+        invalid["acceptance_radius_ppm"] = 450_000.0
+        with self.assertRaisesRegex(ValueError, "must be an integer"):
+            run_rayleigh_belnap_gate(invalid)
+
     def test_capability_manifests_present_and_valid_15_keys(self):
         for fname in (
             "rcpu.reversible-triplet-compiler.capability.json",
