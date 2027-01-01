@@ -48,47 +48,20 @@
   ],
   "identity": "rcpu.reversible-triplet-compiler",
   "input_contract": {
-    "properties": {
-      "gates": {
-        "items": {
-          "type": "object"
-        },
-        "min_items": 1,
-        "type": "array"
-      },
-      "input_bits_list": {
-        "items": {
-          "items": {
-            "type": "integer"
-          },
-          "type": "array"
-        },
-        "type": "array"
-      },
-      "num_registers": {
-        "max": 64,
-        "min": 2,
-        "type": "integer"
-      },
-      "test_states": {
-        "items": {
-          "items": {
-            "type": "integer"
-          },
-          "type": "array"
-        },
-        "min_items": 1,
-        "type": "array"
-      }
-    },
-    "required": [
-      "num_registers",
+    "schema": "vl.contract.v1",
+    "media_type": "application/json",
+    "required_fields": [
       "gates",
+      "num_registers",
       "test_states"
     ],
-    "schema": "vl.contract.v1",
-    "type": "object",
-    "media_type": "application/json"
+    "field_types": {
+      "gates": "list",
+      "input_bits_list": "list",
+      "num_registers": "int",
+      "test_states": "list"
+    },
+    "required_invariants": []
   },
   "intention": {
     "domain": "reversible-computation",
@@ -110,130 +83,56 @@
     ]
   },
   "invariants": [
-    {
-      "description": "Exact 0-loss inversion U^{-1}(U(x)) == x and U(U^{-1}(x)) == x",
-      "field": "exact_zero_loss",
-      "id": "inv.zero_loss",
-      "op": "eq",
-      "value": true
-    },
-    {
-      "description": "Zero exact Z[phi] coordinate error",
-      "field": "max_coordinate_error",
-      "id": "inv.zero_coord_err",
-      "op": "eq",
-      "value": 0
-    },
-    {
-      "description": "Explicitly marked software-verified algebra (no physical hardware claim)",
-      "field": "software_verified_only",
-      "id": "inv.honest_scope",
-      "op": "eq",
-      "value": true
-    },
-    {
-      "description": "Canonical program SHA-256 digest",
-      "field": "program_digest",
-      "id": "inv.program_digest",
-      "op": "sha256_hex"
-    },
-    {
-      "description": "Canonical verification SHA-256 digest",
-      "field": "verification_sha256",
-      "id": "inv.verification_sha256",
-      "op": "sha256_hex"
-    }
+    "inv.honest_scope",
+    "inv.program_digest",
+    "inv.verification_sha256",
+    "inv.zero_coord_err",
+    "inv.zero_loss"
   ],
   "output_contract": {
-    "properties": {
-      "backward_roundtrip_passed": {
-        "min": 0,
-        "type": "integer"
-      },
-      "cases_tested": {
-        "min": 1,
-        "type": "integer"
-      },
-      "compiler_version": {
-        "type": "string"
-      },
-      "exact_zero_loss": {
-        "type": "boolean"
-      },
-      "forward_roundtrip_passed": {
-        "min": 0,
-        "type": "integer"
-      },
-      "forward_total_us": {
-        "min": 1,
-        "type": "integer"
-      },
-      "gate_count": {
-        "min": 1,
-        "type": "integer"
-      },
-      "inverse_total_us": {
-        "min": 1,
-        "type": "integer"
-      },
-      "max_coordinate_error": {
-        "min": 0,
-        "type": "integer"
-      },
-      "num_registers": {
-        "min": 2,
-        "type": "integer"
-      },
-      "program_digest": {
-        "max_length": 64,
-        "min_length": 64,
-        "type": "string"
-      },
-      "sample_outputs": {
-        "type": "array"
-      },
-      "software_verified_only": {
-        "type": "boolean"
-      },
-      "status": {
-        "enum": [
-          "verified",
-          "refused"
-        ],
-        "type": "string"
-      },
-      "verification_sha256": {
-        "max_length": 64,
-        "min_length": 64,
-        "type": "string"
-      }
-    },
-    "required": [
-      "status",
-      "software_verified_only",
-      "compiler_version",
-      "program_digest",
-      "verification_sha256",
-      "num_registers",
-      "gate_count",
-      "cases_tested",
-      "forward_roundtrip_passed",
-      "backward_roundtrip_passed",
-      "exact_zero_loss",
-      "max_coordinate_error",
-      "forward_total_us",
-      "inverse_total_us",
-      "sample_outputs"
-    ],
     "schema": "vl.contract.v1",
-    "type": "object",
-    "media_type": "application/json"
+    "media_type": "application/json",
+    "provided_fields": [
+      "backward_roundtrip_passed",
+      "cases_tested",
+      "compiler_version",
+      "exact_zero_loss",
+      "forward_roundtrip_passed",
+      "forward_total_us",
+      "gate_count",
+      "inverse_total_us",
+      "max_coordinate_error",
+      "num_registers",
+      "program_digest",
+      "sample_outputs",
+      "software_verified_only",
+      "status",
+      "verification_sha256"
+    ],
+    "field_types": {
+      "backward_roundtrip_passed": "int",
+      "cases_tested": "int",
+      "compiler_version": "str",
+      "exact_zero_loss": "bool",
+      "forward_roundtrip_passed": "int",
+      "forward_total_us": "int",
+      "gate_count": "int",
+      "inverse_total_us": "int",
+      "max_coordinate_error": "int",
+      "num_registers": "int",
+      "program_digest": "str",
+      "sample_outputs": "list",
+      "software_verified_only": "bool",
+      "status": "str",
+      "verification_sha256": "str"
+    },
+    "guaranteed_invariants": []
   },
   "provenance": {
     "author": "Kier73 <kier73research@gmail.com>",
     "created_at": "2026-12-29T16:10:00Z",
     "digest_algorithm": "sha256",
-    "envelope_sha256": "c3651063e6828b279dba62a7552bb7f04026843d1ff24e791297d66c58a29f2e",
+    "envelope_sha256": "9f7bab83eca20514815f88b10b9f1a0174b8538871a317a5afa71fd372951580",
     "source_repository": "R-CPU-main"
   },
   "resource_requirements": {
