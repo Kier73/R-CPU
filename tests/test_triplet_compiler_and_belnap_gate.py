@@ -333,6 +333,7 @@ class TestRayleighBelnapGateAndCoupledExecution(unittest.TestCase):
         self.assertTrue(res["guarded_execution"]["exact_zero_loss_verified"])
 
     def test_capability_entrypoint_accepts_exact_integer_scaled_thresholds(self):
+        """Mathematics: verify integer-scaled thresholds preserve the same gate decision."""
         t_q0 = QPSK_SYMBOLS["Q0"] * 2.0
         payload = {
             "observation": {
