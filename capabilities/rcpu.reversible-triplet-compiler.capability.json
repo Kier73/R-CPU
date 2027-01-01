@@ -138,12 +138,12 @@
     "created_at": "2026-12-29T16:10:00Z",
     "created_by": "Kier73 <kier73research@gmail.com>",
     "digest_algorithm": "sha256",
+    "envelope_sha256": "b707f29c10fd0371a79efd35e0a09ec8c37269ff0edef217f5ac81323b5b8e14",
     "lineage_kind": "atomic_peer",
     "parent_capabilities": [],
     "source_repository": "R-CPU",
     "source_revision": "d7ea7845c2201d1f17ed5197129781e32531267f",
-    "supersedes": null,
-    "envelope_sha256": "b707f29c10fd0371a79efd35e0a09ec8c37269ff0edef217f5ac81323b5b8e14"
+    "supersedes": null
   },
   "resource_requirements": {
     "deterministic": true,
