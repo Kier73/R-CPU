@@ -21,7 +21,8 @@
       "pythonpath": [
         "."
       ],
-      "sha256": "c40d96513590e9f9564a40c2af98438cb2d9e10e87f690f735e6b1f0c64ceb40"
+      "sha256": "190b43ba853e2c570e58fe33ba0289885d3ee32f23d60b868cdbf17f8d05654c",
+      "size_bytes": 8925
     },
     {
       "entrypoint": [
@@ -36,7 +37,8 @@
       "pythonpath": [
         "."
       ],
-      "sha256": "c40d96513590e9f9564a40c2af98438cb2d9e10e87f690f735e6b1f0c64ceb40"
+      "sha256": "190b43ba853e2c570e58fe33ba0289885d3ee32f23d60b868cdbf17f8d05654c",
+      "size_bytes": 8925
     },
     {
       "entrypoint": "rcpu.triplet_compiler:TwoITripletCompiler",
@@ -136,12 +138,12 @@
     "created_at": "2026-12-29T16:10:00Z",
     "created_by": "Kier73 <kier73research@gmail.com>",
     "digest_algorithm": "sha256",
-    "envelope_sha256": "ca912704ec34f82ecf85762075a2ae92f4689b2546643fe63bd0773c78526dbe",
     "lineage_kind": "atomic_peer",
     "parent_capabilities": [],
     "source_repository": "R-CPU",
     "source_revision": "d7ea7845c2201d1f17ed5197129781e32531267f",
-    "supersedes": null
+    "supersedes": null,
+    "envelope_sha256": "b707f29c10fd0371a79efd35e0a09ec8c37269ff0edef217f5ac81323b5b8e14"
   },
   "resource_requirements": {
     "deterministic": true,
