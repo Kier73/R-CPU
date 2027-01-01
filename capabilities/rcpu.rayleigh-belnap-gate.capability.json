@@ -103,9 +103,9 @@
         "unit": "milli_sigma"
       }
     },
+    "required_fields": [],
     "schema": "vl.contract.v1",
-    "type": "object",
-    "required_fields": []
+    "type": "object"
   },
   "intention": {
     "domain": "epistemic-signal-gating",
@@ -217,8 +217,8 @@
     "author": "Kier73 <kier73research@gmail.com>",
     "created_at": "2026-12-29T16:10:00Z",
     "digest_algorithm": "sha256",
-    "source_repository": "R-CPU-main",
-    "envelope_sha256": "d8fb37f38ad9170657fa0e99effe427a7e3cca0928cff08567c1f2aab6f9ed97"
+    "envelope_sha256": "ba234c9788fb3cc22d43e7c4bd21ad1576f7e226d41914321dd30ce638e23fc4",
+    "source_repository": "R-CPU-main"
   },
   "resource_requirements": {
     "deterministic": true,
@@ -228,7 +228,7 @@
   },
   "schema": "vl.capability-envelope.v1",
   "source_repository": "Kier73/R-CPU",
-  "source_revision": "f503ca7a94305dfeeff1e3fffe8a69bfdfd92c4f",
+  "source_revision": "8f088c7a7d49e14d2c96b76e7f6fba6c91ec4f8b",
   "verification_evidence": {
     "failed_count": 0,
     "passed": true,
