@@ -94,7 +94,7 @@ def _scaled_integer_parameter(
     minimum: int,
     maximum: int,
 ) -> float:
-    """Decode exact integer wire units while retaining the legacy internal float alias."""
+    """Mathematics: decode q = n/scale from exact integer wire units while retaining the legacy internal float alias."""
     if integer_key in payload:
         raw = payload[integer_key]
         if type(raw) is not int or not minimum <= raw <= maximum:
