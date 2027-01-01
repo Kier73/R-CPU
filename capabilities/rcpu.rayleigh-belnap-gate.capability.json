@@ -18,7 +18,7 @@
       "pythonpath": [
         "."
       ],
-      "sha256": "c40d96513590e9f9564a40c2af98438cb2d9e10e87f690f735e6b1f0c64ceb40"
+      "sha256": "d14fb36bfa7069582e6e61ecdf320fa759db08dc85b6c8e8b960dd812415abd8"
     },
     {
       "entrypoint": [
@@ -33,7 +33,7 @@
       "pythonpath": [
         "."
       ],
-      "sha256": "c40d96513590e9f9564a40c2af98438cb2d9e10e87f690f735e6b1f0c64ceb40"
+      "sha256": "d14fb36bfa7069582e6e61ecdf320fa759db08dc85b6c8e8b960dd812415abd8"
     },
     {
       "entrypoint": "rcpu.belnap_gate:RayleighBelnapGate",
@@ -48,9 +48,13 @@
   ],
   "identity": "rcpu.rayleigh-belnap-gate",
   "input_contract": {
+    "media_type": "application/json",
     "properties": {
-      "acceptance_radius": {
-        "type": "number"
+      "acceptance_radius_ppm": {
+        "maximum": 1000000,
+        "minimum": 1,
+        "type": "integer",
+        "unit": "parts_per_million"
       },
       "combinator": {
         "enum": [
@@ -71,11 +75,17 @@
       "guarded_triplet_program": {
         "type": "object"
       },
-      "min_snr_db": {
-        "type": "number"
+      "min_snr_millidecibels": {
+        "maximum": 120000,
+        "minimum": -120000,
+        "type": "integer",
+        "unit": "millidecibels"
       },
-      "null_conflict_radius": {
-        "type": "number"
+      "null_conflict_radius_ppm": {
+        "maximum": 1000000,
+        "minimum": 1,
+        "type": "integer",
+        "unit": "parts_per_million"
       },
       "observation": {
         "type": "object"
@@ -86,13 +96,15 @@
         },
         "type": "array"
       },
-      "uncertainty_sigma": {
-        "type": "number"
+      "uncertainty_sigma_milli": {
+        "maximum": 10000,
+        "minimum": 1,
+        "type": "integer",
+        "unit": "milli_sigma"
       }
     },
     "schema": "vl.contract.v1",
-    "type": "object",
-    "media_type": "application/json"
+    "type": "object"
   },
   "intention": {
     "domain": "epistemic-signal-gating",
@@ -130,6 +142,7 @@
     "Lossless Belnap-Dunn projection: (kleene3, conflict) is injective over {true, false, neither, conflict} and never collapses neither into conflict"
   ],
   "output_contract": {
+    "media_type": "application/json",
     "properties": {
       "admitted": {
         "type": "boolean"
@@ -197,14 +210,13 @@
       "verdict_digest"
     ],
     "schema": "vl.contract.v1",
-    "type": "object",
-    "media_type": "application/json"
+    "type": "object"
   },
   "provenance": {
     "author": "Kier73 <kier73research@gmail.com>",
     "created_at": "2026-12-29T16:10:00Z",
     "digest_algorithm": "sha256",
-    "envelope_sha256": "4bc4fdf6e179ad27c5259aea5eda5814e588f9e0285cbc8d2800ccf54be00971",
+    "envelope_sha256": "9840639e69434ceaffaacd268452311e308f3e322e3603bff87d4eea7c26f953",
     "source_repository": "R-CPU-main"
   },
   "resource_requirements": {
@@ -214,8 +226,8 @@
     "network_policy": "none"
   },
   "schema": "vl.capability-envelope.v1",
-  "source_repository": "R-CPU-main",
-  "source_revision": "5ad4b25df12d26ac952b36a635303191536c7ef0",
+  "source_repository": "Kier73/R-CPU",
+  "source_revision": "e0ba8cc2353d85aee7d2ca38e5e47af06351bdc8",
   "verification_evidence": {
     "failed_count": 0,
     "passed": true,
