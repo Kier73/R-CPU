@@ -18,7 +18,7 @@
       "pythonpath": [
         "."
       ],
-      "sha256": "d14fb36bfa7069582e6e61ecdf320fa759db08dc85b6c8e8b960dd812415abd8"
+      "sha256": "190b43ba853e2c570e58fe33ba0289885d3ee32f23d60b868cdbf17f8d05654c"
     },
     {
       "entrypoint": [
@@ -33,7 +33,7 @@
       "pythonpath": [
         "."
       ],
-      "sha256": "d14fb36bfa7069582e6e61ecdf320fa759db08dc85b6c8e8b960dd812415abd8"
+      "sha256": "190b43ba853e2c570e58fe33ba0289885d3ee32f23d60b868cdbf17f8d05654c"
     },
     {
       "entrypoint": "rcpu.belnap_gate:RayleighBelnapGate",
@@ -216,7 +216,7 @@
     "author": "Kier73 <kier73research@gmail.com>",
     "created_at": "2026-12-29T16:10:00Z",
     "digest_algorithm": "sha256",
-    "envelope_sha256": "9840639e69434ceaffaacd268452311e308f3e322e3603bff87d4eea7c26f953",
+    "envelope_sha256": "905906ca25e05dc85ff79c4f9f4bb7a5d02a970134957dcb96869f2987a2f70b",
     "source_repository": "R-CPU-main"
   },
   "resource_requirements": {
@@ -227,7 +227,7 @@
   },
   "schema": "vl.capability-envelope.v1",
   "source_repository": "Kier73/R-CPU",
-  "source_revision": "e0ba8cc2353d85aee7d2ca38e5e47af06351bdc8",
+  "source_revision": "f503ca7a94305dfeeff1e3fffe8a69bfdfd92c4f",
   "verification_evidence": {
     "failed_count": 0,
     "passed": true,
