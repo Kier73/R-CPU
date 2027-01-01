@@ -2,11 +2,14 @@
   "compatibility": {
     "envelope_schema": "vl.capability-envelope.v1",
     "platforms": [
-      "windows",
+      "darwin",
       "linux",
-      "darwin"
+      "windows"
     ],
-    "python": ">=3.11"
+    "python": ">=3.11",
+    "protocol_version": "vl.capability-envelope.v1",
+    "python_min": "3.11",
+    "zero_float_wire": true
   },
   "dependencies": [],
   "executable_artifacts": [
@@ -132,24 +135,43 @@
     "author": "Kier73 <kier73research@gmail.com>",
     "created_at": "2026-12-29T16:10:00Z",
     "digest_algorithm": "sha256",
-    "envelope_sha256": "9f7bab83eca20514815f88b10b9f1a0174b8538871a317a5afa71fd372951580",
-    "source_repository": "R-CPU-main"
+    "envelope_sha256": "a647532f2d389439e75093ff8bbab054fcf42a7fcb359d1e869a6783e555b1e3",
+    "source_repository": "R-CPU",
+    "source_revision": "d7ea7845c2201d1f17ed5197129781e32531267f",
+    "created_by": "Kier73 <kier73research@gmail.com>",
+    "lineage_kind": "atomic_peer",
+    "parent_capabilities": [],
+    "supersedes": null
   },
   "resource_requirements": {
     "deterministic": true,
     "max_memory_bytes": 67108864,
     "max_wall_seconds": 20,
-    "network_policy": "none"
+    "network_policy": "none",
+    "max_memory_mb": 64,
+    "max_time_ms": 20000,
+    "network_required": false,
+    "external_packages": []
   },
   "schema": "vl.capability-envelope.v1",
-  "source_repository": "R-CPU-main",
-  "source_revision": "5ad4b25df12d26ac952b36a635303191536c7ef0",
+  "source_repository": "R-CPU",
+  "source_revision": "d7ea7845c2201d1f17ed5197129781e32531267f",
   "verification_evidence": {
     "failed_count": 0,
     "passed": true,
     "protocol": "Exact 2I reversible compiler + exhaustive Barrington AST + 64-state 0-loss roundtrip suite",
-    "status": "verified",
-    "suite": "tests/test_triplet_compiler_and_belnap_gate.py"
+    "status": "VERIFIED",
+    "suite": "tests/test_triplet_compiler_and_belnap_gate.py",
+    "verifier": "GitHub Actions R-CPU tests",
+    "workflow": "R-CPU tests",
+    "workflow_run_id": 53084395014,
+    "source_revision": "8ac7be639905e2454d7307fe96dac5e48c2aeb23",
+    "result": "success",
+    "checks_passed": 1,
+    "test_vectors": [
+      "tests/test_triplet_compiler_and_belnap_gate.py"
+    ],
+    "evidence_digest": "f0d30ebb78a704dd9c77cdabadea05d0969f1515d797a727b404c1854ff5363e"
   },
   "version": "1.0.0"
 }
