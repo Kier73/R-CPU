@@ -8,7 +8,12 @@
     ],
     "python": ">=3.11"
   },
-  "dependencies": [],
+  "dependencies": [
+    {
+      "identity": "rcpu.reversible-triplet-compiler",
+      "version_constraint": ">=1.0.0,<2.0.0"
+    }
+  ],
   "executable_artifacts": [
     {
       "entrypoint": "rcpu.capability_entrypoints:run_rayleigh_belnap_gate",
@@ -253,7 +258,7 @@
     "author": "Kier73 <kier73research@gmail.com>",
     "created_at": "2026-12-29T16:10:00Z",
     "digest_algorithm": "sha256",
-    "envelope_sha256": "f4e071c249e18631542062bb1dd4345ef1528d214a82e715737b24ae2a87fa4e",
+    "envelope_sha256": "c9d18ae298f76d1709be93d4d592541777b2fe10098b3a63937ee07cff4b26ca",
     "producer": "R-CPU",
     "source_repository": "R-CPU-main"
   },
