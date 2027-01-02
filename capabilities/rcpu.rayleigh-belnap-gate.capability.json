@@ -48,6 +48,18 @@
   ],
   "identity": "rcpu.rayleigh-belnap-gate",
   "input_contract": {
+    "field_types": {
+      "acceptance_radius_ppm": "int",
+      "combinator": "str",
+      "expected_quorum": "int",
+      "expected_symbol": "str",
+      "guarded_triplet_program": "dict",
+      "min_snr_millidecibels": "int",
+      "null_conflict_radius_ppm": "int",
+      "observation": "dict",
+      "observations": "list",
+      "uncertainty_sigma_milli": "int"
+    },
     "media_type": "application/json",
     "properties": {
       "acceptance_radius_ppm": {
@@ -103,9 +115,10 @@
         "unit": "milli_sigma"
       }
     },
+    "required_fields": [],
+    "required_invariants": [],
     "schema": "vl.contract.v1",
-    "type": "object",
-    "required_fields": []
+    "type": "object"
   },
   "intention": {
     "domain": "epistemic-signal-gating",
@@ -143,6 +156,18 @@
     "Lossless Belnap-Dunn projection: (kleene3, conflict) is injective over {true, false, neither, conflict} and never collapses neither into conflict"
   ],
   "output_contract": {
+    "field_types": {
+      "admitted": "bool",
+      "conflict": "bool",
+      "epistemic_status": "str",
+      "kleene3": "str",
+      "refusal_reason": "any",
+      "software_verified_only": "bool",
+      "status": "str",
+      "verdict_digest": "str",
+      "vlmath_status": "str"
+    },
+    "guaranteed_invariants": [],
     "media_type": "application/json",
     "properties": {
       "admitted": {
@@ -199,6 +224,17 @@
         "type": "string"
       }
     },
+    "provided_fields": [
+      "status",
+      "software_verified_only",
+      "epistemic_status",
+      "vlmath_status",
+      "kleene3",
+      "conflict",
+      "admitted",
+      "refusal_reason",
+      "verdict_digest"
+    ],
     "required": [
       "status",
       "software_verified_only",
@@ -217,8 +253,9 @@
     "author": "Kier73 <kier73research@gmail.com>",
     "created_at": "2026-12-29T16:10:00Z",
     "digest_algorithm": "sha256",
-    "source_repository": "R-CPU-main",
-    "envelope_sha256": "d8fb37f38ad9170657fa0e99effe427a7e3cca0928cff08567c1f2aab6f9ed97"
+    "envelope_sha256": "f4e071c249e18631542062bb1dd4345ef1528d214a82e715737b24ae2a87fa4e",
+    "producer": "R-CPU",
+    "source_repository": "R-CPU-main"
   },
   "resource_requirements": {
     "deterministic": true,
